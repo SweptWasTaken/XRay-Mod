@@ -1,5 +1,9 @@
 .gradle/
 .idea/
-gradle/
-gradlew
-gradlew.bat
+build/
+run/
+eclipse/
+out/
+*.iml
+*.ipr
+*.iws
