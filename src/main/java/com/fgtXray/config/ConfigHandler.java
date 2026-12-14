@@ -26,23 +26,33 @@ public class ConfigHandler
 
 			if( category.startsWith( "oredict.") ) // Dont iterate over the base category and make sure were on the oredict category.
 			{
+				if( !hasKeys( cat, "dictname", "guiname", "id", "meta", "color" ) )
+				{
+					System.out.println( "[Fgt XRay] Skipping incomplete config entry: " + category );
+					continue;
+				}
 				String dictName = cat.get("dictname").getString();
 				String guiName = cat.get("guiname").getString();
 				int id = cat.get("id").getInt();
 				int meta = cat.get("meta").getInt();
 				int color = cat.get("color").getInt();
-				boolean enabled = cat.get("enabled").getBoolean(false);
+				boolean enabled = cat.containsKey("enabled") && cat.get("enabled").getBoolean(false);
 
 				FgtXRay.oredictOres.put(dictName, new OreInfo( guiName, id, meta, color, enabled ) );
 
 			}
 			else if( category.startsWith("customores.") )
 			{
+				if( !hasKeys( cat, "name", "id", "meta", "color" ) )
+				{
+					System.out.println( "[Fgt XRay] Skipping incomplete config entry: " + category );
+					continue;
+				}
 				String name = cat.get("name").getString();
 				int id = cat.get("id").getInt();
 				int meta = cat.get("meta").getInt();
 				int color = cat.get("color").getInt();
-				boolean enabled = cat.get("enabled").getBoolean(false);
+				boolean enabled = cat.containsKey("enabled") && cat.get("enabled").getBoolean(false);
 
 				FgtXRay.customOres.add( new OreInfo( name, id, meta, color, enabled ) );
 			}
@@ -50,42 +60,39 @@ public class ConfigHandler
 		config.save();
 	}
 
-	public static void add( String oreName, String ore, int color )
-    {
-		config.load();
-		String formattedname = oreName.replace("\\s+", "").toLowerCase();
-
-		// check if entry exists
-		for( String category : config.getCategoryNames() )
+	private static boolean hasKeys( ConfigCategory cat, String... keys )
+	{
+		for( String key : keys )
 		{
-			if( category.startsWith("customores.") )
-			{
-				if( config.get("customores."+formattedname, "name", "").getString() == formattedname )
-				{
-					String notify = String.format( "[Fgt XRay] %s already exists. Please enter a different name. ", oreName );
-					ChatComponentText chat = new ChatComponentText( notify );
-					mc.ingameGUI.getChatGUI().printChatMessage( chat );
-					return;
-				}
-			}
+			if( !cat.containsKey( key ) )
+				return false;
+		}
+		return true;
+	}
+
+	public static void add( String oreName, String ore, int color )
+	{
+		config.load();
+		String formattedname = oreName.replaceAll("\\s+", "").toLowerCase();
+		String category = "customores." + formattedname;
+
+		// Check if the entry exists without creating it.
+		if( config.hasCategory( category ) && config.getCategory( category ).containsKey( "id" ) )
+		{
+			String notify = String.format( "[Fgt XRay] %s already exists. Please enter a different name. ", oreName );
+			ChatComponentText chat = new ChatComponentText( notify );
+			mc.ingameGUI.getChatGUI().printChatMessage( chat );
+			return;
 		}
 
 		int oreId = Integer.parseInt(ore.split( ":" )[0]);
-		// Don't do this if it does not exist... Stupid me
 		int oreMeta = ore.contains(":") ? Integer.parseInt(ore.split( ":" )[1]) : 0;
 
-		for( String category : config.getCategoryNames() )
-		{
-			if( category.startsWith("customores.") )
-			{
-				config.get("customores."+formattedname, "color", "").set( color );
-				config.get("customores."+formattedname, "enabled", "false").set( true );
-				config.get("customores."+formattedname, "id", "").set( oreId );
-				config.get("customores."+formattedname, "meta", "").set( oreMeta );
-				config.get("customores." + formattedname, "name", "").set(oreName);
-
-			}
-		}
+		config.get(category, "color", 0).set( color );
+		config.get(category, "enabled", false).set( true );
+		config.get(category, "id", 0).set( oreId );
+		config.get(category, "meta", 0).set( oreMeta );
+		config.get(category, "name", "").set( oreName );
 		config.save();
 	}
 
