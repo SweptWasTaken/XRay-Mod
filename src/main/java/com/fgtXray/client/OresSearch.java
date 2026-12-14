@@ -37,6 +37,20 @@ public class OresSearch
 		oreIdent = oreIdent.replaceAll( "\\p{C}",  "?" );
 		int id = 0;
 		int meta = 0;
+
+		if( oreIdent.toLowerCase().startsWith( "entity:" ) ) // entity:MinecartChest, entity:Minecart (every minecart), ...
+		{
+			String entityName = oreIdent.substring( "entity:".length() ).trim();
+			if( entityName.isEmpty() )
+			{
+				mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( "[Fgt XRay] Enter an entity name after entity: (example entity:MinecartChest). Print OreDict lists them in the log." ) );
+				return;
+			}
+			OresSearch.searchList.add( OreInfo.entity( name, entityName, color, true ) );
+			mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( String.format( "[Fgt XRay] successfully added entity %s.", entityName ) ) );
+			ConfigHandler.addEntity( name, entityName, color );
+			return;
+		}
 		
 		if( oreIdent.contains( ":" ) ) // Hopefully a proper id:meta string.
 		{

@@ -41,6 +41,16 @@ public class ConfigHandler
 				FgtXRay.oredictOres.put(dictName, new OreInfo( guiName, id, meta, color, enabled ) );
 
 			}
+			else if( category.startsWith("customores.") && cat.containsKey("entity") )
+			{
+				if( !hasKeys( cat, "name", "entity", "color" ) )
+				{
+					System.out.println( "[Fgt XRay] Skipping incomplete config entry: " + category );
+					continue;
+				}
+				boolean enabled = cat.containsKey("enabled") && cat.get("enabled").getBoolean(false);
+				FgtXRay.customOres.add( OreInfo.entity( cat.get("name").getString(), cat.get("entity").getString(), cat.get("color").getInt(), enabled ) );
+			}
 			else if( category.startsWith("customores.") )
 			{
 				if( !hasKeys( cat, "name", "id", "meta", "color" ) )
@@ -93,6 +103,25 @@ public class ConfigHandler
 		config.get(category, "id", 0).set( oreId );
 		config.get(category, "meta", 0).set( oreMeta );
 		config.get(category, "name", "").set( oreName );
+		config.save();
+	}
+
+	public static void addEntity( String name, String entityName, int color )
+	{
+		config.load();
+		String category = "customores." + name.replaceAll("\\s+", "").toLowerCase();
+
+		if( config.hasCategory( category ) && (config.getCategory( category ).containsKey( "id" ) || config.getCategory( category ).containsKey( "entity" )) )
+		{
+			String notify = String.format( "[Fgt XRay] %s already exists. Please enter a different name. ", name );
+			mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( notify ) );
+			return;
+		}
+
+		config.get(category, "color", 0).set( color );
+		config.get(category, "enabled", false).set( true );
+		config.get(category, "entity", "").set( entityName );
+		config.get(category, "name", "").set( name );
 		config.save();
 	}
 
