@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -39,3 +41,18 @@ jobs:
             build/libs/*.jar
             !build/libs/*-dev.jar
           if-no-files-found: error
+
+      # Every push to the branch (or manual run) becomes a GitHub release,
+      # so the latest jar is always on the repo's Releases page.
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          JAR=$(ls build/libs/*.jar | grep -v -- '-dev\.jar$')
+          TAG="1.7.10-build-${{ github.run_number }}"
+          gh release create "$TAG" "$JAR" \
+            --target "$GITHUB_SHA" \
+            --title "XRay 1.7.10 build ${{ github.run_number }}" \
+            --notes "Automatic build of commit ${GITHUB_SHA::7} on the 1.7.10 branch." \
+            --latest
