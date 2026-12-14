@@ -1,14 +1,20 @@
 package com.fgtXray.client;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.init.Blocks;
 import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import com.fgtXray.reference.BlockInfo;
 import com.fgtXray.FgtXRay;
 import com.fgtXray.reference.OreInfo;
@@ -16,7 +22,6 @@ import com.fgtXray.reference.OreInfo;
 public class ClientTick implements Runnable
 {
 	private final Minecraft mc = Minecraft.getMinecraft();
-	private long nextTimeMs = System.currentTimeMillis();
 	private final int delayMs = 200;
 	private Thread thread = null;
 
@@ -32,74 +37,133 @@ public class ClientTick implements Runnable
 			if( FgtXRay.drawOres && ((this.thread == null) || !this.thread.isAlive()) &&
 			( (mc.theWorld != null) && (mc.thePlayer != null) ) ) // If we're in a world and want to start drawing create the thread.
 			{
-				this.thread = new Thread( this );
-				this.thread.setDaemon( false );
-				this.thread.setPriority( Thread.MAX_PRIORITY );
+				this.thread = new Thread( this, "Fgt X-Ray scanner" );
+				this.thread.setDaemon( true );
+				this.thread.setPriority( Thread.NORM_PRIORITY - 1 ); // Background work: don't compete with the game's own threads.
 				this.thread.start();
 			}
 		}
 	}
 
+	// Block -> OreInfo per meta (0-15), built from the enabled block entries in the searchList.
+	// Looking blocks up by identity avoids a registry lookup and a scan of the whole searchList for every block.
+	private static Map<Block, OreInfo[]> buildLookup()
+	{
+		Map<Block, OreInfo[]> lookup = new IdentityHashMap<Block, OreInfo[]>();
+		for( OreInfo ore : new ArrayList<OreInfo>( OresSearch.searchList ) )
+		{
+			if( !ore.draw || ore.isEntity() || ore.meta < 0 || ore.meta > 15 )
+				continue;
+
+			Block block = Block.getBlockById( ore.id );
+			if( block == null || block == Blocks.air )
+				continue;
+
+			OreInfo[] byMeta = lookup.get( block );
+			if( byMeta == null )
+			{
+				byMeta = new OreInfo[16];
+				lookup.put( block, byMeta );
+			}
+			if( byMeta[ore.meta] == null ) // First match wins, like the old list scan.
+				byMeta[ore.meta] = ore;
+		}
+		return lookup;
+	}
+
+	private List<BlockInfo> scan( World world, Map<Block, OreInfo[]> lookup )
+	{
+		List<BlockInfo> found = new ArrayList<BlockInfo>();
+		if( lookup.isEmpty() )
+			return found;
+
+		int radius = FgtXRay.distNumbers[ FgtXRay.distIndex ]; // Get the radius around the player to search.
+		int px = FgtXRay.localPlyX;
+		int py = FgtXRay.localPlyY;
+		int pz = FgtXRay.localPlyZ;
+
+		int minX = px - radius, maxX = px + radius; // max is exclusive
+		int minZ = pz - radius, maxZ = pz + radius;
+		int minY = Math.max( 0, py - 96 ), maxY = Math.min( 256, py + 32 );
+
+		for( int cx = minX >> 4; cx <= (maxX - 1) >> 4; cx++ )
+		{
+			for( int cz = minZ >> 4; cz <= (maxZ - 1) >> 4; cz++ )
+			{
+				Chunk chunk = world.getChunkFromChunkCoords( cx, cz );
+				ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
+
+				int x0 = Math.max( minX, cx << 4 ) - (cx << 4), x1 = Math.min( maxX, (cx << 4) + 16 ) - (cx << 4);
+				int z0 = Math.max( minZ, cz << 4 ) - (cz << 4), z1 = Math.min( maxZ, (cz << 4) + 16 ) - (cz << 4);
+
+				for( ExtendedBlockStorage section : sections )
+				{
+					if( section == null || section.isEmpty() ) // All air (or not loaded): nothing to find.
+						continue;
+
+					int baseY = section.getYLocation();
+					int y0 = Math.max( minY, baseY ) - baseY, y1 = Math.min( maxY, baseY + 16 ) - baseY;
+					if( y0 >= y1 )
+						continue;
+
+					for( int ly = y0; ly < y1; ly++ )
+					{
+						for( int lx = x0; lx < x1; lx++ )
+						{
+							for( int lz = z0; lz < z1; lz++ )
+							{
+								Block block = section.getBlockByExtId( lx, ly, lz );
+								OreInfo[] byMeta = lookup.get( block );
+								if( byMeta == null )
+									continue;
+
+								int meta = block.hasTileEntity() ? 0 : section.getExtBlockMetadata( lx, ly, lz );
+								if( meta < 0 || meta > 15 )
+									continue;
+
+								OreInfo ore = byMeta[meta];
+								if( ore != null )
+									found.add( new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color ) );
+							}
+						}
+					}
+				}
+			}
+		}
+		return found;
+	}
 
 	@Override
 	public void run() // Our thread code for finding ores near the player.
 	{
+		Thread self = Thread.currentThread();
 		try
 		{
-			while( !this.thread.isInterrupted() ) // Check the internal interrupt flag. Exit thread if set.
+			while( !self.isInterrupted() )
 			{
-				if ( FgtXRay.drawOres && !OresSearch.searchList.isEmpty() && (mc != null) && (mc.theWorld != null) && (mc.thePlayer != null) )
+				World world = mc.theWorld;
+				if ( !FgtXRay.drawOres || OresSearch.searchList.isEmpty() || world == null || mc.thePlayer == null )
 				{
-					if ( nextTimeMs > System.currentTimeMillis() ) // Delay to avoid spamming ore updates.
-					{
-						continue; 
-					}
-					
-					List temp = new ArrayList();
-					int radius = FgtXRay.distNumbers[ FgtXRay.distIndex ]; // Get the radius around the player to search.
-					int px = FgtXRay.localPlyX;
-					int py = FgtXRay.localPlyY;
-					int pz = FgtXRay.localPlyZ;
-					for (int y = Math.max( 0, py - 96 ); y < py + 32; y++) // Check the y axis. from 0 or the players y-96 to the players y + 32
-					{
-						for (int x = px - radius; x < px + radius; x++) // Iterate the x axis around the player in radius.
-						{
-							for (int z = pz - radius; z < pz + radius; z++) // z axis.
-							{
-								int id = Block.getIdFromBlock( mc.theWorld.getBlock( x, y, z ) );
-								int meta = mc.theWorld.getBlockMetadata(x, y, z);
-								
-								if( mc.theWorld.getBlock( x, y, z ).hasTileEntity() )
-								{
-									meta = 0;
-								}
-								
-								for( OreInfo ore : OresSearch.searchList ) // Now we're actually checking if the current x,y,z block is in our searchList.
-								{
-									if ( (ore.draw) && (id == ore.id) && (meta == ore.meta) ) // Dont check meta if its -1 (custom)
-									{
-										temp.add( new BlockInfo( x, y, z, ore.color) ); // Add this block to the temp list
-										break; // Found a match, move on to the next block.
-									}
-								}
-							}
-						}
-					}
-					RenderTick.ores.clear();
-					RenderTick.ores.addAll(temp); // Add all our found blocks to the RenderTick.ores list. To be use by RenderTick when drawing.
-					nextTimeMs = System.currentTimeMillis() + delayMs; // Update the delay.
+					break; // Stop if we turn off xray or leave the world. ClientTick starts a new thread when needed.
 				}
-				else
+
+				long start = System.currentTimeMillis();
+				RenderTick.ores = scan( world, buildLookup() ); // Swap in the new list in one go; RenderTick never sees a half-filled list.
+
+				long wait = delayMs - (System.currentTimeMillis() - start);
+				if( wait > 0 )
 				{
-					this.thread.interrupt(); // Kill the thread if we turn off xray or the player/world object becomes null.
+					Thread.sleep( wait ); // Sleep instead of spinning a CPU core while waiting for the next scan.
 				}
 			}
-			//System.out.println(" --- Thread Exited Cleanly! ");
-			this.thread = null;
+		}
+		catch ( InterruptedException exc )
+		{
+			// Asked to stop.
 		}
 		catch ( Exception exc )
 		{
-			System.out.println(" ClientTick Thread Interrupted!!! " + exc.toString() ); // This shouldnt get called.
+			System.out.println( "[Fgt XRay] Scan thread stopped: " + exc ); // A new thread is started on the next tick.
 		}
 	}
 }
