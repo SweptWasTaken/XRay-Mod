@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.EntityList;
+import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
@@ -62,7 +63,7 @@ public class GuiSettings extends GuiScreen
             else
             {
                 // Create the new button for this ore.
-				int id = ore.isEntity() ? -1000 - Count : Integer.parseInt( Integer.toString( ore.id ) + Integer.toString( ore.meta) ); // Unique button id. int( str(id) + str(meta) ), entities get their own negative range
+				int id = ore.isSpecial() ? -1000 - Count : Integer.parseInt( Integer.toString( ore.id ) + Integer.toString( ore.meta) ); // Unique button id. int( str(id) + str(meta) ), entities get their own negative range
                 // very hacky... Need to keep an eye on it.
                 if( Count % 14 == 0 && Count != 0 )
                 {
@@ -162,6 +163,12 @@ public class GuiSettings extends GuiScreen
 				System.out.println( "[Fgt XRay]   " + entityName );
 			}
 
+			System.out.println( "[Fgt XRay] Fluid names for fluid:Name:" );
+			for( Object fluidName : new TreeSet<Object>( FluidRegistry.getRegisteredFluids().keySet() ) )
+			{
+				System.out.println( "[Fgt XRay]   " + fluidName );
+			}
+
 			if (!OresSearch.searchList.isEmpty()) // Print out the searchList.
 			{
 				for (OreInfo ore : OresSearch.searchList)
@@ -214,7 +221,7 @@ public class GuiSettings extends GuiScreen
 				// Matched the buttons unique id.
 				for( OreInfo tempOre : value.ores )
 				{
-					if( tempOre.isEntity() ) // Entities all share id -1, so toggle this one directly.
+					if( tempOre.isSpecial() ) // Entities and fluids all share id -1, so toggle this one directly.
 					{
 						tempOre.draw = !tempOre.draw;
 						ConfigHandler.update( tempOre.oreName, tempOre.draw );

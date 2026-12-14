@@ -52,7 +52,25 @@ public class ClientTick implements Runnable
 		Map<Block, OreInfo[]> lookup = new IdentityHashMap<Block, OreInfo[]>();
 		for( OreInfo ore : new ArrayList<OreInfo>( OresSearch.searchList ) )
 		{
-			if( !ore.draw || ore.isEntity() || ore.meta < 0 || ore.meta > 15 )
+			if( ore.draw && ore.isFluid() ) // A fluid matches its blocks at every level (meta), source and flowing alike.
+			{
+				for( Block block : OresSearch.fluidBlocks( ore.fluidName ) )
+				{
+					OreInfo[] byMeta = lookup.get( block );
+					if( byMeta == null )
+					{
+						byMeta = new OreInfo[16];
+						lookup.put( block, byMeta );
+					}
+					for( int m = 0; m < 16; m++ )
+					{
+						if( byMeta[m] == null )
+							byMeta[m] = ore;
+					}
+				}
+				continue;
+			}
+			if( !ore.draw || ore.isSpecial() || ore.meta < 0 || ore.meta > 15 )
 				continue;
 
 			Block block = Block.getBlockById( ore.id );

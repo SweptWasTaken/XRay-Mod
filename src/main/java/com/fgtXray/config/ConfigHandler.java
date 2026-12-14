@@ -51,6 +51,16 @@ public class ConfigHandler
 				boolean enabled = cat.containsKey("enabled") && cat.get("enabled").getBoolean(false);
 				FgtXRay.customOres.add( OreInfo.entity( cat.get("name").getString(), cat.get("entity").getString(), cat.get("color").getInt(), enabled ) );
 			}
+			else if( category.startsWith("customores.") && cat.containsKey("fluid") )
+			{
+				if( !hasKeys( cat, "name", "fluid", "color" ) )
+				{
+					System.out.println( "[Fgt XRay] Skipping incomplete config entry: " + category );
+					continue;
+				}
+				boolean enabled = cat.containsKey("enabled") && cat.get("enabled").getBoolean(false);
+				FgtXRay.customOres.add( OreInfo.fluid( cat.get("name").getString(), cat.get("fluid").getString(), cat.get("color").getInt(), enabled ) );
+			}
 			else if( category.startsWith("customores.") )
 			{
 				if( !hasKeys( cat, "name", "id", "meta", "color" ) )
@@ -87,7 +97,7 @@ public class ConfigHandler
 		String category = "customores." + formattedname;
 
 		// Check if the entry exists without creating it.
-		if( config.hasCategory( category ) && config.getCategory( category ).containsKey( "id" ) )
+		if( exists( category ) )
 		{
 			String notify = String.format( "[Fgt XRay] %s already exists. Please enter a different name. ", oreName );
 			ChatComponentText chat = new ChatComponentText( notify );
@@ -108,10 +118,29 @@ public class ConfigHandler
 
 	public static void addEntity( String name, String entityName, int color )
 	{
+		addNamed( name, "entity", entityName, color );
+	}
+
+	public static void addFluid( String name, String fluidName, int color )
+	{
+		addNamed( name, "fluid", fluidName, color );
+	}
+
+	private static boolean exists( String category )
+	{
+		if( !config.hasCategory( category ) )
+			return false;
+		ConfigCategory cat = config.getCategory( category );
+		return cat.containsKey( "id" ) || cat.containsKey( "entity" ) || cat.containsKey( "fluid" );
+	}
+
+	// Saves an entry that is found by name (entity or fluid) instead of id:meta.
+	private static void addNamed( String name, String key, String value, int color )
+	{
 		config.load();
 		String category = "customores." + name.replaceAll("\\s+", "").toLowerCase();
 
-		if( config.hasCategory( category ) && (config.getCategory( category ).containsKey( "id" ) || config.getCategory( category ).containsKey( "entity" )) )
+		if( exists( category ) )
 		{
 			String notify = String.format( "[Fgt XRay] %s already exists. Please enter a different name. ", name );
 			mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( notify ) );
@@ -120,7 +149,7 @@ public class ConfigHandler
 
 		config.get(category, "color", 0).set( color );
 		config.get(category, "enabled", false).set( true );
-		config.get(category, "entity", "").set( entityName );
+		config.get(category, key, "").set( value );
 		config.get(category, "name", "").set( name );
 		config.save();
 	}

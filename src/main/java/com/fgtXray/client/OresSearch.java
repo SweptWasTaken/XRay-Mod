@@ -11,6 +11,10 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.oredict.OreDictionary;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 
 import com.fgtXray.FgtXRay;
 import com.fgtXray.reference.OreInfo;
@@ -52,6 +56,22 @@ public class OresSearch
 			return;
 		}
 		
+		boolean fluidPrefix = oreIdent.toLowerCase().startsWith( "fluid:" );
+		if( fluidPrefix || (!oreIdent.contains( ":" ) && !oreIdent.trim().matches( "\\d+" ) && findFluid( oreIdent.trim() ) != null) ) // fluid:lava, or just lava
+		{
+			String fluidText = (fluidPrefix ? oreIdent.substring( "fluid:".length() ) : oreIdent).trim();
+			Fluid fluid = findFluid( fluidText );
+			if( fluid == null )
+			{
+				mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( String.format( "[Fgt XRay] No fluid called %s. Print OreDict lists the fluid names in the log.", fluidText ) ) );
+				return;
+			}
+			OresSearch.searchList.add( OreInfo.fluid( name, fluid.getName(), color, true ) );
+			mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( String.format( "[Fgt XRay] successfully added fluid %s.", fluid.getName() ) ) );
+			ConfigHandler.addFluid( name, fluid.getName(), color );
+			return;
+		}
+
 		if( oreIdent.contains( ":" ) ) // Hopefully a proper id:meta string.
 		{
 			String[] splitArray = oreIdent.split( ":" );
@@ -105,6 +125,43 @@ public class OresSearch
 		ConfigHandler.add(name, oreIdent, color);
 	}
 	
+	public static Fluid findFluid( String name ) // Forge fluid by name, ignoring case.
+	{
+		Fluid fluid = FluidRegistry.getFluid( name.toLowerCase() );
+		if( fluid != null )
+			return fluid;
+		for( Fluid f : FluidRegistry.getRegisteredFluids().values() )
+		{
+			if( f.getName().equalsIgnoreCase( name ) )
+				return f;
+		}
+		return null;
+	}
+
+	// Every block a fluid shows up as in the world. Vanilla water and lava have a separate block for flowing fluid.
+	public static List<Block> fluidBlocks( String name )
+	{
+		List<Block> blocks = new ArrayList<Block>();
+		Fluid fluid = findFluid( name );
+		if( fluid == null )
+			return blocks;
+		if( fluid == FluidRegistry.LAVA )
+		{
+			blocks.add( Blocks.lava );
+			blocks.add( Blocks.flowing_lava );
+		}
+		else if( fluid == FluidRegistry.WATER )
+		{
+			blocks.add( Blocks.water );
+			blocks.add( Blocks.flowing_water );
+		}
+		else if( fluid.canBePlacedInWorld() && fluid.getBlock() != null )
+		{
+			blocks.add( fluid.getBlock() );
+		}
+		return blocks;
+	}
+
 	public static List<OreInfo> get() // Return the searchList, create it if needed.
 	{
 		if( OresSearch.searchList.isEmpty() )
