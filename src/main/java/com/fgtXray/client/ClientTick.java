@@ -70,7 +70,7 @@ public class ClientTick implements Runnable
 				}
 				continue;
 			}
-			if( !ore.draw || ore.isSpecial() || ore.meta < 0 || ore.meta > 15 )
+			if( !ore.draw || ore.isSpecial() || ore.meta < -1 || ore.meta > 15 )
 				continue;
 
 			Block block = Block.getBlockById( ore.id );
@@ -83,8 +83,11 @@ public class ClientTick implements Runnable
 				byMeta = new OreInfo[16];
 				lookup.put( block, byMeta );
 			}
-			if( byMeta[ore.meta] == null ) // First match wins, like the old list scan.
-				byMeta[ore.meta] = ore;
+			for( int m = 0; m < 16; m++ ) // Meta -1 matches every sub-id. First match wins, like the old list scan.
+			{
+				if( (ore.meta == m || ore.meta == -1) && byMeta[m] == null )
+					byMeta[m] = ore;
+			}
 		}
 		return lookup;
 	}
@@ -135,11 +138,12 @@ public class ClientTick implements Runnable
 								if( byMeta == null )
 									continue;
 
-								int meta = block.hasTileEntity() ? 0 : section.getExtBlockMetadata( lx, ly, lz );
-								if( meta < 0 || meta > 15 )
-									continue;
-
-								OreInfo ore = byMeta[meta];
+								int meta = section.getExtBlockMetadata( lx, ly, lz );
+								OreInfo ore = meta >= 0 && meta <= 15 ? byMeta[meta] : null;
+								// Blocks with a tile entity (chests, machines) often use the sub-id for which way they face,
+								// so an entry for sub-id 0 also finds them facing any other way.
+								if( ore == null && block.hasTileEntity( meta ) )
+									ore = byMeta[0];
 								if( ore != null )
 									found.add( new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color ) );
 							}

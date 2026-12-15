@@ -36,6 +36,63 @@ public class OresSearch
 		return false;
 	}
 	
+	// Block id and sub-id (metadata) from what the player typed, or null after telling them what's wrong.
+	// Takes 1949, 1949:1, 1949/1 or #1949/1 (as NEI shows it), a * sub-id for every sub-id, and registry names
+	// like minecraft:stone or TwilightForest:tile.TFLog:1, which stay the same on every world and server.
+	private static int[] parseBlock( String text )
+	{
+		String s = text.trim();
+		if( s.startsWith( "#" ) )
+			s = s.substring( 1 );
+		String[] parts = s.replace( '/', ':' ).split( ":" );
+		int id;
+		String metaText = null;
+		try
+		{
+			if( parts.length >= 1 && parts[0].trim().matches( "\\d+" ) )
+			{
+				if( parts.length > 2 )
+					return fail( text + " has too many parts. Try id:sub-id, for example 1949:1." );
+				id = Integer.parseInt( parts[0].trim() );
+				if( parts.length == 2 )
+					metaText = parts[1].trim();
+				if( Block.getBlockById( id ) == null || Block.getBlockById( id ) == Blocks.air )
+					return fail( "There's no block with id " + id + "." );
+			}
+			else
+			{
+				if( parts.length < 2 || parts.length > 3 )
+					return fail( text + " isn't an id or block name. Try 1949:1, 1949/1, 1949:* or minecraft:stone." );
+				String name = parts[0].trim() + ":" + parts[1].trim();
+				Object block = Block.blockRegistry.getObject( name );
+				if( !(block instanceof Block) || block == Blocks.air )
+					return fail( "There's no block called " + name + ". F3+H shows a block's name in its tooltip when you hover it." );
+				id = Block.getIdFromBlock( (Block)block );
+				if( parts.length == 3 )
+					metaText = parts[2].trim();
+			}
+
+			int meta = 0;
+			if( metaText != null && metaText.equals( "*" ) )
+				meta = -1; // Every sub-id.
+			else if( metaText != null )
+				meta = Integer.parseInt( metaText );
+			if( meta < -1 || meta > 15 )
+				return fail( "Sub-id " + meta + " is too big: blocks in the world only have sub-ids 0-15. This block keeps its type some other way, so try * for all of them." );
+			return new int[] { id, meta };
+		}
+		catch( NumberFormatException e )
+		{
+			return fail( text + " has a sub-id that isn't a number. Use a number or * for every sub-id." );
+		}
+	}
+
+	private static int[] fail( String message )
+	{
+		mc.ingameGUI.getChatGUI().printChatMessage( new ChatComponentText( "[Fgt XRay] " + message ) );
+		return null;
+	}
+
 	public static void add( String oreIdent, String name, int color ) // Takes a string of id:meta or oreName to add to our search list.
 	{
 		oreIdent = oreIdent.replaceAll( "\\p{C}",  "?" );
@@ -72,57 +129,19 @@ public class OresSearch
 			return;
 		}
 
-		if( oreIdent.contains( ":" ) ) // Hopefully a proper id:meta string.
-		{
-			String[] splitArray = oreIdent.split( ":" );
-			
-			if( splitArray.length != 2 )
-			{
-				//System.out.println( String.format( "Can't add %s to searchList. Invalid format.", oreIdent ) );
-				String notify = String.format( "[�aFgt XRay�r] %s is not a valid identifier. Try id:meta (example 1:0 for stone) or oreName (example oreDiamond or mossyStone)", oreIdent );
-				ChatComponentText chat = new ChatComponentText( notify );
-				mc.ingameGUI.getChatGUI().printChatMessage( chat );
-				return;
-			}
-			
-			try
-			{
-				id = Integer.parseInt( splitArray[0] );
-				meta = Integer.parseInt( splitArray[1] );
-			}
-			catch( NumberFormatException e )
-			{ // TODO: Some oredict ores are mod:block for some reason...
-				//System.out.println( String.format( "%s is not a valid id:meta format.", oreIdent ) );
-				String notify = String.format( "[�aFgt XRay�r] %s contains data other than numbers and the colon. Failed to add.", oreIdent );
-				ChatComponentText chat = new ChatComponentText( notify );
-				mc.ingameGUI.getChatGUI().printChatMessage( chat );
-				return;
-			}
-			
-		}
-		else
-		{
-			try
-			{
-				id = Integer.parseInt( oreIdent );
-				meta = 0;
-			}
-			catch( NumberFormatException e )
-			{
-				String notify = String.format( "[�aFgt XRay�r] Doesn't support in-game additions to the ore dictionary yet.. Failed to add." );
-				ChatComponentText chat = new ChatComponentText( notify );
-				mc.ingameGUI.getChatGUI().printChatMessage( chat );
-				return;
-			}
-			
-		}
+		int[] parsed = parseBlock( oreIdent );
+		if( parsed == null )
+			return; // parseBlock told the player what was wrong.
+		id = parsed[0];
+		meta = parsed[1];
+
 		//System.out.println( String.format( "Adding ore: %s", oreIdent ) );
 		OresSearch.searchList.add( new OreInfo( name, id, meta, color, true ) );
-		String notify = String.format( "[�aFgt XRay�r] successfully added %s.", oreIdent );
+		String notify = String.format( "[�aFgt XRay�r] successfully added %s (%d:%s).", oreIdent.trim(), id, meta < 0 ? "*" : Integer.toString( meta ) );
 		ChatComponentText chat = new ChatComponentText( notify );
 		mc.ingameGUI.getChatGUI().printChatMessage(chat);
 
-		ConfigHandler.add(name, oreIdent, color);
+		ConfigHandler.add( name, id, meta, color );
 	}
 	
 	public static Fluid findFluid( String name ) // Forge fluid by name, ignoring case.

@@ -91,7 +91,7 @@ public class ConfigHandler
 		return true;
 	}
 
-	public static void add( String oreName, String ore, int color )
+	public static void add( String oreName, int oreId, int oreMeta, int color ) // oreMeta -1: every sub-id.
 	{
 		config.load();
 		String formattedname = oreName.replaceAll("\\s+", "").toLowerCase();
@@ -105,9 +105,6 @@ public class ConfigHandler
 			mc.ingameGUI.getChatGUI().printChatMessage( chat );
 			return;
 		}
-
-		int oreId = Integer.parseInt(ore.split( ":" )[0]);
-		int oreMeta = ore.contains(":") ? Integer.parseInt(ore.split( ":" )[1]) : 0;
 
 		config.get(category, "color", 0).set( color );
 		config.get(category, "enabled", false).set( true );
