@@ -1,5 +1,7 @@
 package com.fgtXray.client.lootgames;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,6 +41,7 @@ public class LootGamesOverlay
 	// Reflection handles, looked up the first time a board is seen.
 	private Method getGame, getBoard, getBoardOrigin, boardIsGenerated, boardSize, bombCount, isHidden, getType, typeId;
 	private Method vecX, vecY, vecZ;
+	private Field cIsGenerated;
 
 	private final List<TileEntity> boards = new ArrayList<TileEntity>();
 	private long lastBoardSearch = Long.MIN_VALUE;
@@ -79,8 +82,17 @@ public class LootGamesOverlay
 			tes.startDrawingQuads();
 			for( TileEntity te : boards )
 			{
-				if( te.getDistanceFrom( px, py, pz ) <= MAX_DISTANCE_SQ )
+				if( te.getDistanceFrom( px, py, pz ) > MAX_DISTANCE_SQ )
+					continue;
+				try
+				{
 					addBoard( tes, te, px, py, pz );
+				}
+				catch( InvocationTargetException e )
+				{
+					// LootGames threw while we read its board: it is mid-change (between stages, or a packet not in yet).
+					// Skip this board for this frame and try again on the next one.
+				}
 			}
 			tes.draw();
 
@@ -88,7 +100,7 @@ public class LootGamesOverlay
 		}
 		catch( Exception e )
 		{
-			broken = true; // Don't spam the log every frame.
+			broken = true; // The names we look up no longer match LootGames. Don't spam the log every frame.
 			System.out.println( "[Fgt XRay] LootGames helper turned off, LootGames' classes did not match: " + e );
 			try { Tessellator.instance.draw(); } catch( Exception ignored ) {} // Leave the tessellator idle if we stopped mid-batch.
 			GL11.glPopAttrib();
@@ -113,9 +125,16 @@ public class LootGamesOverlay
 	private void addBoard( Tessellator tes, TileEntity te, double px, double py, double pz ) throws Exception
 	{
 		Object game = call( te, "getGame" );
+		if( cIsGenerated == null )
+			cIsGenerated = game.getClass().getField( "cIsGenerated" );
+		// The client's own "is there a board yet" flag. Between stages the client keeps the old, smaller board
+		// while the size already says the next stage's, so the board itself can't be trusted until this is set again.
+		if( !cIsGenerated.getBoolean( game ) )
+			return; // Nothing revealed yet; the first click is always safe.
+
 		Object board = invoke( getBoard, "getBoard", game );
 		if( !(Boolean)invoke( boardIsGenerated, "isGenerated", board ) )
-			return; // Nothing revealed yet; the first click is always safe.
+			return;
 
 		int size = (Integer)invoke( boardSize, "size", board );
 		int mines = (Integer)invoke( bombCount, "getBombCount", board );
