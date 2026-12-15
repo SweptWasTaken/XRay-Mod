@@ -27,6 +27,8 @@ public class ClientProxy extends ServerProxy
 		FMLCommonHandler.instance().bus().register( new KeyBindingHandler() );
 		FMLCommonHandler.instance().bus().register( new ClientTick() );
 		MinecraftForge.EVENT_BUS.register( new RenderTick() );
-		MinecraftForge.EVENT_BUS.register( new LootGamesOverlay() ); // Does nothing unless LootGames is installed.	// RenderTick is forge subscribed to onRenderEvent. Which is called when drawing the world.
+		LootGamesOverlay lootGames = new LootGamesOverlay(); // Does nothing unless LootGames is installed.
+		MinecraftForge.EVENT_BUS.register( lootGames ); // Drawing.
+		FMLCommonHandler.instance().bus().register( lootGames ); // Sudoku auto-fill ticks.	// RenderTick is forge subscribed to onRenderEvent. Which is called when drawing the world.
 	}
 }

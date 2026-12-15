@@ -3,6 +3,7 @@ package com.fgtXray.client.lootgames;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -16,10 +17,13 @@ import com.fgtXray.FgtXRay;
 
 import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 
 /**
@@ -30,6 +34,9 @@ import net.minecraftforge.client.event.RenderWorldLastEvent;
  *
  * Sudoku: the server sends the client the whole solution along with the puzzle, so each empty cell shows its
  * answer in green, and a cell you filled in wrongly turns red with the right digit in its corner.
+ *
+ * Sudoku auto-fill: a key press clicks every cell to its answer for you, level after level, the same way your own
+ * right-clicks would (one click moves a cell on by one digit). See {@link #toggleSudokuFill()}.
  *
  * LootGames is not a build dependency: its classes are reached by reflection, so this does nothing when the
  * mod is missing, and switches itself off with one log line if a LootGames update renames what it uses.
@@ -53,6 +60,22 @@ public class LootGamesOverlay
 	private final List<TileEntity> sudokuBoards = new ArrayList<TileEntity>();
 	private long lastBoardSearch = Long.MIN_VALUE;
 	private final Map<TileEntity, Solved> cache = new WeakHashMap<TileEntity, Solved>();
+
+	public static LootGamesOverlay instance;
+
+	// Sudoku auto-fill.
+	private static final int CLICKS_PER_TICK = 4;
+	private static final double REACH_SQ = 35.0; // The server takes a click within (reach 5 + 1)^2 = 36 of the block centre.
+	private static final int IDLE_STOP_TICKS = 300; // Stop after 15 s with nothing left to click.
+	private TileEntity fillTarget;
+	private final ArrayDeque<int[]> fillQueue = new ArrayDeque<int[]>(); // Block positions to right-click, one entry per click.
+	private int fillWait, fillIdle, lastOutOfReach;
+	private long lastGenerateClick;
+
+	public LootGamesOverlay()
+	{
+		instance = this;
+	}
 
 	private static final class Solved
 	{
@@ -308,6 +331,199 @@ public class LootGamesOverlay
 		GL11.glPopMatrix();
 	}
 
+	// ---- Sudoku auto-fill ----
+
+	/** Bound to a key: start filling the nearest Sudoku board, or stop if already filling. */
+	public void toggleSudokuFill()
+	{
+		if( mc.thePlayer == null )
+			return;
+		if( !lootGamesLoaded )
+		{
+			chat( "LootGames isn't installed." );
+			return;
+		}
+		if( broken )
+		{
+			chat( "The LootGames helper is off: this LootGames version doesn't match." );
+			return;
+		}
+		if( fillTarget != null )
+		{
+			stopFill( "Sudoku auto-fill stopped." );
+			return;
+		}
+		lastBoardSearch = Long.MIN_VALUE; // Fresh list.
+		findBoards();
+		TileEntity best = null;
+		double bestDist = 24 * 24;
+		for( TileEntity te : sudokuBoards )
+		{
+			double d = te.getDistanceFrom( mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ );
+			if( d < bestDist )
+			{
+				best = te;
+				bestDist = d;
+			}
+		}
+		if( best == null )
+		{
+			chat( "No Sudoku board nearby." );
+			return;
+		}
+		fillTarget = best;
+		fillQueue.clear();
+		fillWait = 0;
+		fillIdle = 0;
+		lastOutOfReach = 0;
+		chat( "Sudoku auto-fill on. Stand in the middle of the board; press the key again to stop." );
+	}
+
+	@SubscribeEvent
+	public void onClientTick( TickEvent.ClientTickEvent event )
+	{
+		if( event.phase != TickEvent.Phase.END || fillTarget == null )
+			return;
+		if( mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null )
+		{
+			fillTarget = null;
+			fillQueue.clear();
+			return;
+		}
+		if( fillTarget.isInvalid() || fillTarget.getWorldObj() != mc.theWorld )
+		{
+			stopFill( "Sudoku auto-fill: the board is gone, so it's finished." );
+			return;
+		}
+		try
+		{
+			tickFill();
+		}
+		catch( InvocationTargetException e )
+		{
+			fillQueue.clear(); // LootGames threw mid-change; read the board again shortly.
+			fillWait = 5;
+		}
+		catch( Exception e )
+		{
+			broken = true;
+			System.out.println( "[Fgt XRay] LootGames helper turned off, LootGames' classes did not match: " + e );
+			stopFill( "Sudoku auto-fill stopped: this LootGames version doesn't match." );
+		}
+	}
+
+	private void tickFill() throws Exception
+	{
+		if( !fillQueue.isEmpty() )
+		{
+			// Sneaking with an item in hand makes the server use the item instead of clicking the board.
+			if( mc.thePlayer.isSneaking() )
+				return;
+			for( int i = 0; i < CLICKS_PER_TICK && !fillQueue.isEmpty(); i++ )
+			{
+				int[] b = fillQueue.poll();
+				if( inReach( b[0], b[1], b[2] ) )
+					click( b[0], b[1], b[2] );
+			}
+			fillWait = 10; // Let the server's cell updates arrive before reading the board again.
+			return;
+		}
+		if( fillWait > 0 )
+		{
+			fillWait--;
+			return;
+		}
+
+		Object game = call( fillTarget, "getGame" );
+		// Between levels the client holds the next board back while LootGames plays its animation.
+		if( privateField( game, "cPendingNewBoard" ) != null || privateField( game, "cPendingBoardReset" ) != null )
+		{
+			fillWait = 5;
+			return;
+		}
+		Object board = call( game, "getBoard" );
+		Object originPos = call( game, "getBoardOrigin" );
+		int ox = (Integer)call( originPos, "getX" ), oy = (Integer)call( originPos, "getY" ), oz = (Integer)call( originPos, "getZ" );
+
+		if( (Integer)call( board, "getSolutionValue", 0, 0 ) == 0 )
+		{
+			// No puzzle yet: the first click on the board makes one.
+			long now = mc.theWorld.getTotalWorldTime();
+			if( Math.abs( now - lastGenerateClick ) >= 40 )
+			{
+				for( int x = 0; x < SUDOKU_SIZE && Math.abs( now - lastGenerateClick ) >= 40; x++ )
+					for( int y = 0; y < SUDOKU_SIZE; y++ )
+						if( inReach( ox + x, oy, oz + y ) )
+						{
+							click( ox + x, oy, oz + y );
+							lastGenerateClick = now;
+							break;
+						}
+			}
+			fillWait = 10;
+			return;
+		}
+
+		int outOfReach = 0;
+		for( int x = 0; x < SUDOKU_SIZE; x++ )
+		{
+			for( int y = 0; y < SUDOKU_SIZE; y++ )
+			{
+				int solution = (Integer)call( board, "getSolutionValue", x, y );
+				if( solution < 1 || solution > 9 || (Integer)call( board, "getPuzzleValue", x, y ) != 0 )
+					continue;
+				int player = (Integer)call( board, "getPlayerValue", x, y );
+				if( player == solution )
+					continue;
+				if( !inReach( ox + x, oy, oz + y ) )
+				{
+					outOfReach++;
+					continue;
+				}
+				for( int n = (solution - player + 10) % 10; n > 0; n-- ) // Each right-click adds one, wrapping 9 -> empty -> 1.
+					fillQueue.add( new int[] { ox + x, oy, oz + y } );
+			}
+		}
+
+		if( outOfReach != lastOutOfReach && outOfReach > 0 && fillQueue.isEmpty() )
+			chat( "Sudoku auto-fill: " + outOfReach + " cells are out of reach. Move closer to them." );
+		lastOutOfReach = outOfReach;
+
+		if( fillQueue.isEmpty() )
+		{
+			if( ++fillIdle >= IDLE_STOP_TICKS )
+				stopFill( "Sudoku auto-fill: nothing left to fill, stopping." );
+		}
+		else
+			fillIdle = 0;
+	}
+
+	private boolean inReach( int x, int y, int z )
+	{
+		// Client-side posY is at eye height; the server measures from the feet.
+		double dx = x + 0.5 - mc.thePlayer.posX, dy = y + 0.5 - mc.thePlayer.boundingBox.minY, dz = z + 0.5 - mc.thePlayer.posZ;
+		return dx * dx + dy * dy + dz * dz < REACH_SQ;
+	}
+
+	// The same packet a right-click on the top of the block sends.
+	private void click( int x, int y, int z )
+	{
+		mc.getNetHandler().addToSendQueue( new C08PacketPlayerBlockPlacement( x, y, z, 1, mc.thePlayer.inventory.getCurrentItem(), 0.5f, 1.0f, 0.5f ) );
+	}
+
+	private void stopFill( String message )
+	{
+		fillTarget = null;
+		fillQueue.clear();
+		chat( message );
+	}
+
+	private void chat( String message )
+	{
+		if( mc.thePlayer != null )
+			mc.thePlayer.addChatMessage( new ChatComponentText( "\u00a7a[X-Ray]\u00a7r " + message ) );
+	}
+
 	// ---- Shared ----
 
 	// Board corner relative to the camera, just above the board surface.
@@ -352,6 +568,25 @@ public class LootGamesOverlay
 			methods.put( key, m );
 		}
 		return m.invoke( target, args );
+	}
+
+	// A private field's value, or null if this LootGames version doesn't have it.
+	private Object privateField( Object target, String name ) throws Exception
+	{
+		String key = target.getClass().getName() + "#" + name;
+		if( !fields.containsKey( key ) )
+		{
+			Field f = null;
+			try
+			{
+				f = target.getClass().getDeclaredField( name );
+				f.setAccessible( true );
+			}
+			catch( NoSuchFieldException ignored ) {}
+			fields.put( key, f );
+		}
+		Field f = fields.get( key );
+		return f == null ? null : f.get( target );
 	}
 
 	private Field field( Object target, String name ) throws Exception

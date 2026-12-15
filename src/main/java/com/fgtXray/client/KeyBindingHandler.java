@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiChat;
 import com.fgtXray.FgtXRay;
 import com.fgtXray.client.gui.GuiSettings;
+import com.fgtXray.client.lootgames.LootGamesOverlay;
 
 public class KeyBindingHandler
 {
@@ -30,6 +31,10 @@ public class KeyBindingHandler
 			else if( FgtXRay.keyBind_keys[ FgtXRay.keyIndex_showXrayMenu ].isPressed() )
 			{
 				mc.displayGuiScreen( new GuiSettings() );
+			}
+			else if( FgtXRay.keyBind_keys[ FgtXRay.keyIndex_sudokuFill ].isPressed() && LootGamesOverlay.instance != null )
+			{
+				LootGamesOverlay.instance.toggleSudokuFill();
 			}
 		}
 	}
