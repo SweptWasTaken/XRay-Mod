@@ -29,6 +29,7 @@ public class FgtXRay
 {
 	public static int localPlyX, localPlyY, localPlyZ; // For internal use in the ClientTick thread.
 	public static boolean drawOres = false; // Off by default
+	public static boolean lootGamesHelper = true; // Colour LootGames minesweeper boards (safe/mine). Saved in the config.
 	
 	public static final String[] distStrings = new String[] // Strings for use in the GUI Render Distance button
 	{

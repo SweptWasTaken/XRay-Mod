@@ -19,6 +19,7 @@ public class ConfigHandler
 		config = new Configuration( event.getSuggestedConfigurationFile() );
 		config.load();
 		FgtXRay.distIndex = config.get(config.CATEGORY_GENERAL, "searchdist", 0).getInt(); // Get our search distance.
+		FgtXRay.lootGamesHelper = config.get(config.CATEGORY_GENERAL, "lootgameshelper", true).getBoolean(true);
 
 		for( String category : config.getCategoryNames() ) // Iterate through each category in our config file.
 		{
@@ -156,6 +157,12 @@ public class ConfigHandler
 
 	// For updating single options
 	public static void update(String string, boolean draw){
+		if( string.equals("lootgameshelper") )
+		{
+			config.get(config.CATEGORY_GENERAL, "lootgameshelper", true).set( FgtXRay.lootGamesHelper );
+			config.save();
+			return;
+		}
 		if( string.equals("searchdist") ) // Save the new render distance.
 		{
 			config.get(config.CATEGORY_GENERAL, "searchdist", 0).set( FgtXRay.distIndex );

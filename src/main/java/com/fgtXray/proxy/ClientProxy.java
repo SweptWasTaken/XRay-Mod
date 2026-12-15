@@ -4,6 +4,7 @@ package com.fgtXray.proxy;
 import com.fgtXray.client.ClientTick;
 import com.fgtXray.client.KeyBindingHandler;
 import com.fgtXray.client.RenderTick;
+import com.fgtXray.client.lootgames.LootGamesOverlay;
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import net.minecraft.client.settings.KeyBinding;
@@ -25,6 +26,7 @@ public class ClientProxy extends ServerProxy
 
 		FMLCommonHandler.instance().bus().register( new KeyBindingHandler() );
 		FMLCommonHandler.instance().bus().register( new ClientTick() );
-		MinecraftForge.EVENT_BUS.register( new RenderTick() );	// RenderTick is forge subscribed to onRenderEvent. Which is called when drawing the world.
+		MinecraftForge.EVENT_BUS.register( new RenderTick() );
+		MinecraftForge.EVENT_BUS.register( new LootGamesOverlay() ); // Does nothing unless LootGames is installed.	// RenderTick is forge subscribed to onRenderEvent. Which is called when drawing the world.
 	}
 }

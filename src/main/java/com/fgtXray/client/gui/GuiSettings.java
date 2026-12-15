@@ -6,6 +6,7 @@ import com.fgtXray.OreButtons;
 import com.fgtXray.client.OresSearch;
 import com.fgtXray.config.ConfigHandler;
 import com.fgtXray.reference.OreInfo;
+import cpw.mods.fml.common.Loader;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.Tessellator;
@@ -108,6 +109,8 @@ public class GuiSettings extends GuiScreen
 		this.buttonList.add( new GuiButton(97, tempx - 67, height / 2 + 52, 55, 20, "Add Ore" ) );
 		this.buttonList.add( new GuiButton(98, tempx - 10, height / 2 + 52, 82, 20, "Distance: "+FgtXRay.distStrings[ FgtXRay.distIndex ]) ); // Static button for printing the ore dictionary / searchList.
 		this.buttonList.add( new GuiButton(99, this.width-102, this.height-22, 100, 20, "Print OreDict") ); // Static button for search distance.
+		if( Loader.isModLoaded( "lootgames" ) )
+			this.buttonList.add( new GuiButton(96, 2, this.height-22, 130, 20, "LootGames helper: " + (FgtXRay.lootGamesHelper ? "On" : "Off")) );
 
         if( pageMax < 1 )
         {
@@ -132,6 +135,11 @@ public class GuiSettings extends GuiScreen
 	    // Called on left click of GuiButton
 	switch(button.id)
 	{
+		case 96: // LootGames helper on/off
+			FgtXRay.lootGamesHelper = !FgtXRay.lootGamesHelper;
+			ConfigHandler.update( "lootgameshelper", FgtXRay.lootGamesHelper );
+			break;
+
 		case 99: // Print OreDict
 			for ( String name : OreDictionary.getOreNames() ) // Print the ore dictionary.
 			{
