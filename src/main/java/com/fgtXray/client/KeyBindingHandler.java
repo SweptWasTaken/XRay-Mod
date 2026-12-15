@@ -32,9 +32,9 @@ public class KeyBindingHandler
 			{
 				mc.displayGuiScreen( new GuiSettings() );
 			}
-			else if( FgtXRay.keyBind_keys[ FgtXRay.keyIndex_sudokuFill ].isPressed() && LootGamesOverlay.instance != null )
+			else if( FgtXRay.keyBind_keys[ FgtXRay.keyIndex_autoSolve ].isPressed() && LootGamesOverlay.instance != null )
 			{
-				LootGamesOverlay.instance.toggleSudokuFill();
+				LootGamesOverlay.instance.toggleAutoSolve();
 			}
 		}
 	}

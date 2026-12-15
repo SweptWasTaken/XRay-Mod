@@ -45,7 +45,7 @@ public class FgtXRay
 	// Keybindings
 	public static final int keyIndex_toggleXray = 0;
 	public static final int keyIndex_showXrayMenu = 1;
-	public static final int keyIndex_sudokuFill = 2;
+	public static final int keyIndex_autoSolve = 2;
 	public static final int[] keyBind_keyValues = 
 	{
 		Keyboard.KEY_NONE,
@@ -56,7 +56,7 @@ public class FgtXRay
 	{
 		"Toggle X-Ray",
 		"Open X-Ray Menu",
-		"LootGames: auto-fill Sudoku"
+		"LootGames: auto-solve"
 	};
 	public static KeyBinding[] keyBind_keys = null;
 	

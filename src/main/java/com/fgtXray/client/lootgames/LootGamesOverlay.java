@@ -21,6 +21,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.network.play.client.C07PacketPlayerDigging;
 import net.minecraft.network.play.client.C08PacketPlayerBlockPlacement;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
@@ -36,7 +37,8 @@ import net.minecraftforge.client.event.RenderWorldLastEvent;
  * answer in green, and a cell you filled in wrongly turns red with the right digit in its corner.
  *
  * Sudoku auto-fill: a key press clicks every cell to its answer for you, level after level, the same way your own
- * right-clicks would (one click moves a cell on by one digit). See {@link #toggleSudokuFill()}.
+ * right-clicks would (one click moves a cell on by one digit). The same key on a minesweeper board left-clicks
+ * the cells the solver knows are safe, one click at a time. See {@link #toggleAutoSolve()}.
  *
  * LootGames is not a build dependency: its classes are reached by reflection, so this does nothing when the
  * mod is missing, and switches itself off with one log line if a LootGames update renames what it uses.
@@ -71,6 +73,10 @@ public class LootGamesOverlay
 	private final ArrayDeque<int[]> fillQueue = new ArrayDeque<int[]>(); // Block positions to right-click, one entry per click.
 	private int fillWait, fillIdle, lastOutOfReach;
 	private long lastGenerateClick;
+	private boolean fillMines; // The target is a minesweeper board, not a Sudoku.
+	private String msSentState; // Board state when the last minesweeper click went out; null when none is waiting.
+	private long msSentTick;
+	private String lastMsNotice;
 
 	public LootGamesOverlay()
 	{
@@ -331,10 +337,15 @@ public class LootGamesOverlay
 		GL11.glPopMatrix();
 	}
 
-	// ---- Sudoku auto-fill ----
+	// ---- Auto-solve (Sudoku and minesweeper) ----
 
-	/** Bound to a key: start filling the nearest Sudoku board, or stop if already filling. */
-	public void toggleSudokuFill()
+	private String fillName()
+	{
+		return fillMines ? "Minesweeper auto-solve" : "Sudoku auto-fill";
+	}
+
+	/** Bound to a key: start solving the nearest LootGames board, or stop if already running. */
+	public void toggleAutoSolve()
 	{
 		if( mc.thePlayer == null )
 			return;
@@ -350,16 +361,28 @@ public class LootGamesOverlay
 		}
 		if( fillTarget != null )
 		{
-			stopFill( "Sudoku auto-fill stopped." );
+			stopFill( fillName() + " stopped." );
 			return;
 		}
 		lastBoardSearch = Long.MIN_VALUE; // Fresh list.
 		findBoards();
 		TileEntity best = null;
 		double bestDist = 24 * 24;
-		for( TileEntity te : sudokuBoards )
+		List<TileEntity> all = new ArrayList<TileEntity>( sudokuBoards );
+		all.addAll( mineBoards );
+		for( TileEntity te : all )
 		{
-			double d = te.getDistanceFrom( mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ );
+			// Distance to the board's middle, not the master tile, which sits at one side of a big minesweeper board.
+			double d;
+			try
+			{
+				double[] o = origin( call( te, "getGame" ), 0, 0, 0 );
+				d = sq( o[0] + 4.5 - mc.thePlayer.posX ) + sq( o[2] + 4.5 - mc.thePlayer.posZ );
+			}
+			catch( Exception e )
+			{
+				d = te.getDistanceFrom( mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ );
+			}
 			if( d < bestDist )
 			{
 				best = te;
@@ -368,15 +391,21 @@ public class LootGamesOverlay
 		}
 		if( best == null )
 		{
-			chat( "No Sudoku board nearby." );
+			chat( "No Sudoku or minesweeper board nearby." );
 			return;
 		}
 		fillTarget = best;
+		fillMines = mineBoards.contains( best );
+		msSentState = null;
+		lastMsNotice = null;
 		fillQueue.clear();
 		fillWait = 0;
 		fillIdle = 0;
 		lastOutOfReach = 0;
-		chat( "Sudoku auto-fill on. Stand in the middle of the board; press the key again to stop." );
+		if( fillMines )
+			chat( "Minesweeper auto-solve on. It clicks safe cells within reach, so walk around big boards; press the key again to stop." );
+		else
+			chat( "Sudoku auto-fill on. Stand in the middle of the board; press the key again to stop." );
 	}
 
 	@SubscribeEvent
@@ -392,12 +421,15 @@ public class LootGamesOverlay
 		}
 		if( fillTarget.isInvalid() || fillTarget.getWorldObj() != mc.theWorld )
 		{
-			stopFill( "Sudoku auto-fill: the board is gone, so it's finished." );
+			stopFill( fillName() + ": the board is gone, so it's finished." );
 			return;
 		}
 		try
 		{
-			tickFill();
+			if( fillMines )
+				tickMines();
+			else
+				tickFill();
 		}
 		catch( InvocationTargetException e )
 		{
@@ -408,7 +440,7 @@ public class LootGamesOverlay
 		{
 			broken = true;
 			System.out.println( "[Fgt XRay] LootGames helper turned off, LootGames' classes did not match: " + e );
-			stopFill( "Sudoku auto-fill stopped: this LootGames version doesn't match." );
+			stopFill( fillName() + " stopped: this LootGames version doesn't match." );
 		}
 	}
 
@@ -496,6 +528,168 @@ public class LootGamesOverlay
 		}
 		else
 			fillIdle = 0;
+	}
+
+	// One click, then wait until the server's answer shows on the board before the next. Clearing a stage resets
+	// the board, so a click already on its way would land on the next stage's board, maybe on a mine.
+	private void tickMines() throws Exception
+	{
+		Object game = call( fillTarget, "getGame" );
+		Object board = call( game, "getBoard" );
+		boolean generated = field( game, "cIsGenerated" ).getBoolean( game ) && (Boolean)call( board, "isGenerated" );
+		int size = (Integer)call( board, "size" );
+		Object originPos = call( game, "getBoardOrigin" );
+		int ox = (Integer)call( originPos, "getX" ), oy = (Integer)call( originPos, "getY" ), oz = (Integer)call( originPos, "getZ" );
+		long now = mc.theWorld.getTotalWorldTime();
+
+		int[][] cells = null;
+		int[][] marks = null;
+		int hidden = 0, markSum = 0;
+		if( generated )
+		{
+			cells = new int[size][size];
+			marks = new int[size][size];
+			for( int x = 0; x < size; x++ )
+			{
+				for( int y = 0; y < size; y++ )
+				{
+					if( (Boolean)call( board, "isHidden", x, y ) )
+					{
+						cells[x][y] = MinesweeperSolver.HIDDEN;
+						marks[x][y] = ((Enum<?>)call( board, "getMark", x, y )).ordinal(); // NO_MARK, FLAG, QUESTION_MARK
+						markSum += marks[x][y];
+						hidden++;
+						continue;
+					}
+					int id = ((Number)call( call( board, "getType", x, y ), "getId" )).intValue();
+					if( id < 0 )
+					{
+						stopFill( "Minesweeper auto-solve: a mine went off, stopping." );
+						return;
+					}
+					cells[x][y] = id;
+				}
+			}
+		}
+
+		String state = generated + "/" + size + "/" + hidden + "/" + markSum;
+		if( msSentState != null )
+		{
+			if( state.equals( msSentState ) && Math.abs( now - msSentTick ) < 40 )
+				return; // The server hasn't answered yet.
+			msSentState = null;
+		}
+		if( mc.thePlayer.isSneaking() )
+			return; // Sneaking turns a left-click into nothing and a right-click into "reveal all neighbours".
+
+		if( !generated )
+		{
+			// New stage: the first click makes the board and is always safe. Click the reachable cell nearest the middle.
+			int bx = -1, by = -1;
+			double best = Double.MAX_VALUE;
+			for( int x = 0; x < size; x++ )
+				for( int y = 0; y < size; y++ )
+				{
+					double d = sq( x - (size - 1) / 2.0 ) + sq( y - (size - 1) / 2.0 );
+					if( d < best && inLeftReach( ox + x, oy, oz + y ) )
+					{
+						best = d;
+						bx = x;
+						by = y;
+					}
+				}
+			if( bx < 0 )
+			{
+				notice( "Walk onto the board to start the next stage." );
+				return;
+			}
+			leftClick( ox + bx, oy, oz + by );
+			msSentState = state;
+			msSentTick = now;
+			return;
+		}
+
+		Solved solved = cache.get( fillTarget );
+		if( solved == null || !Arrays.deepEquals( solved.cells, cells ) )
+		{
+			solved = new Solved();
+			solved.cells = cells;
+			solved.result = MinesweeperSolver.solve( cells, (Integer)call( board, "getBombCount" ) );
+			cache.put( fillTarget, solved );
+		}
+
+		// The nearest safe hidden cell in reach.
+		int bx = -1, by = -1, outOfReach = 0;
+		double best = Double.MAX_VALUE;
+		for( int x = 0; x < size; x++ )
+		{
+			for( int y = 0; y < size; y++ )
+			{
+				if( cells[x][y] != MinesweeperSolver.HIDDEN || solved.result[x][y] != MinesweeperSolver.SAFE )
+					continue;
+				if( !inLeftReach( ox + x, oy, oz + y ) )
+				{
+					outOfReach++;
+					continue;
+				}
+				double d = sq( ox + x + 0.5 - mc.thePlayer.posX ) + sq( oz + y + 0.5 - mc.thePlayer.posZ );
+				if( d < best )
+				{
+					best = d;
+					bx = x;
+					by = y;
+				}
+			}
+		}
+
+		if( bx >= 0 )
+		{
+			fillIdle = 0;
+			if( marks[bx][by] != 0 )
+				click( ox + bx, oy, oz + by ); // A right-click moves the mark on: flag -> question mark -> none. Marked cells can't be revealed.
+			else
+				leftClick( ox + bx, oy, oz + by );
+			msSentState = state;
+			msSentTick = now;
+			return;
+		}
+
+		if( hidden <= (Integer)call( board, "getBombCount" ) )
+			return; // Only mines left: the stage is won and the next board is on its way.
+		if( outOfReach > 0 )
+		{
+			notice( outOfReach + " safe cells are out of reach. Walk toward the green cells." );
+			return;
+		}
+		notice( "No certain move left. The rest is a guess, so it's up to you." );
+		if( ++fillIdle >= IDLE_STOP_TICKS )
+			stopFill( "Minesweeper auto-solve: nothing certain left to click, stopping." );
+	}
+
+	// Chat once per change, so a waiting message isn't repeated every tick.
+	private void notice( String message )
+	{
+		if( !message.equals( lastMsNotice ) )
+			chat( "Minesweeper auto-solve: " + message );
+		lastMsNotice = message;
+	}
+
+	// The packet a left-click on the top of the block sends. The server measures this reach from 1.5 above the feet.
+	private void leftClick( int x, int y, int z )
+	{
+		mc.getNetHandler().addToSendQueue( new C07PacketPlayerDigging( 0, x, y, z, 1 ) );
+		lastMsNotice = null;
+	}
+
+	private boolean inLeftReach( int x, int y, int z )
+	{
+		double dx = mc.thePlayer.posX - (x + 0.5), dy = mc.thePlayer.boundingBox.minY - (y + 0.5) + 1.5, dz = mc.thePlayer.posZ - (z + 0.5);
+		return dx * dx + dy * dy + dz * dz < REACH_SQ;
+	}
+
+	private static double sq( double v )
+	{
+		return v * v;
 	}
 
 	private boolean inReach( int x, int y, int z )
