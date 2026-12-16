@@ -77,8 +77,8 @@ public class OresSearch
 				meta = -1; // Every sub-id.
 			else if( metaText != null )
 				meta = Integer.parseInt( metaText );
-			if( meta < -1 || meta > 15 )
-				return fail( "Sub-id " + meta + " is too big: blocks in the world only have sub-ids 0-15. This block keeps its type some other way, so try * for all of them." );
+			if( meta < -1 || meta > 65535 )
+				return fail( "Sub-id " + meta + " is too big: blocks can't have sub-ids above 65535." );
 			return new int[] { id, meta };
 		}
 		catch( NumberFormatException e )
@@ -138,6 +138,8 @@ public class OresSearch
 		//System.out.println( String.format( "Adding ore: %s", oreIdent ) );
 		OresSearch.searchList.add( new OreInfo( name, id, meta, color, true ) );
 		String notify = String.format( "[�aFgt XRay�r] successfully added %s (%d:%s).", oreIdent.trim(), id, meta < 0 ? "*" : Integer.toString( meta ) );
+		if( meta >= 0 && ClientTick.isGtOre( Block.getBlockById( id ) ) )
+			notify += meta >= 16000 ? " GregTech small ore: finds this material's small ores in every stone." : " GregTech ore: finds this material in every stone.";
 		ChatComponentText chat = new ChatComponentText( notify );
 		mc.ingameGUI.getChatGUI().printChatMessage(chat);
 

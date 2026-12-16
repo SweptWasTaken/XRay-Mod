@@ -64,7 +64,7 @@ public class GuiSettings extends GuiScreen
             else
             {
                 // Create the new button for this ore.
-				int id = ore.isSpecial() || ore.meta < 0 ? -1000 - Count : Integer.parseInt( Integer.toString( ore.id ) + Integer.toString( ore.meta) ); // Unique button id. int( str(id) + str(meta) ), entities get their own negative range
+				int id = ore.isSpecial() || ore.meta < 0 || ore.meta > 15 ? -1000 - Count : Integer.parseInt( Integer.toString( ore.id ) + Integer.toString( ore.meta) ); // Unique button id. int( str(id) + str(meta) ), entities get their own negative range
                 // very hacky... Need to keep an eye on it.
                 if( Count % 14 == 0 && Count != 0 )
                 {

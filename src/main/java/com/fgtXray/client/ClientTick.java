@@ -1,6 +1,7 @@
 package com.fgtXray.client;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,54 +46,121 @@ public class ClientTick implements Runnable
 		}
 	}
 
-	// Block -> OreInfo per meta (0-15), built from the enabled block entries in the searchList.
-	// Looking blocks up by identity avoids a registry lookup and a scan of the whole searchList for every block.
-	private static Map<Block, OreInfo[]> buildLookup()
+	// What to look for in one kind of block.
+	private static final class Match
 	{
-		Map<Block, OreInfo[]> lookup = new IdentityHashMap<Block, OreInfo[]>();
+		OreInfo[] byMeta;               // Sub-ids 0-15.
+		Map<Integer, OreInfo> bigMeta;  // Bigger sub-ids (EndlessIDs allows up to 65535).
+		boolean gtOre;                  // A GregTech ore block: matched by material, see gtKey.
+	}
+
+	private static final String GT_ORE_CLASS = "gregtech.common.blocks.GTBlockOre";
+	private static List<Block> gtOreBlocks = null; // Every GregTech ore block, found once.
+
+	// GregTech ore sub-id = material (0-999) + 1000 * stone type + 8000 if generated with the world + 16000 for small ores.
+	// The same ore sits in many stones and in several blocks, so an entry for one matches its material everywhere,
+	// keeping normal and small ores apart.
+	private static int gtKey( int meta )
+	{
+		return meta % 1000 + (meta >= 16000 ? 16000 : 0);
+	}
+
+	public static boolean isGtOre( Block block )
+	{
+		for( Class<?> c = block.getClass(); c != null; c = c.getSuperclass() )
+		{
+			if( c.getName().equals( GT_ORE_CLASS ) )
+				return true;
+		}
+		return false;
+	}
+
+	private static List<Block> gtOreBlocks()
+	{
+		if( gtOreBlocks == null )
+		{
+			List<Block> list = new ArrayList<Block>();
+			for( Object obj : Block.blockRegistry )
+			{
+				if( obj instanceof Block && isGtOre( (Block)obj ) )
+					list.add( (Block)obj );
+			}
+			gtOreBlocks = list;
+		}
+		return gtOreBlocks;
+	}
+
+	private static Match match( Map<Block, Match> lookup, Block block )
+	{
+		Match m = lookup.get( block );
+		if( m == null )
+		{
+			m = new Match();
+			lookup.put( block, m );
+		}
+		return m;
+	}
+
+	// Built from the enabled block entries in the searchList. Looking blocks up by identity avoids a registry
+	// lookup and a scan of the whole searchList for every block.
+	private static Map<Block, Match> buildLookup( Map<Integer, OreInfo> gtOres )
+	{
+		Map<Block, Match> lookup = new IdentityHashMap<Block, Match>();
 		for( OreInfo ore : new ArrayList<OreInfo>( OresSearch.searchList ) )
 		{
 			if( ore.draw && ore.isFluid() ) // A fluid matches its blocks at every level (meta), source and flowing alike.
 			{
 				for( Block block : OresSearch.fluidBlocks( ore.fluidName ) )
 				{
-					OreInfo[] byMeta = lookup.get( block );
-					if( byMeta == null )
+					Match m = match( lookup, block );
+					if( m.byMeta == null )
+						m.byMeta = new OreInfo[16];
+					for( int i = 0; i < 16; i++ )
 					{
-						byMeta = new OreInfo[16];
-						lookup.put( block, byMeta );
-					}
-					for( int m = 0; m < 16; m++ )
-					{
-						if( byMeta[m] == null )
-							byMeta[m] = ore;
+						if( m.byMeta[i] == null )
+							m.byMeta[i] = ore;
 					}
 				}
 				continue;
 			}
-			if( !ore.draw || ore.isSpecial() || ore.meta < -1 || ore.meta > 15 )
+			if( !ore.draw || ore.isSpecial() || ore.meta < -1 )
 				continue;
 
 			Block block = Block.getBlockById( ore.id );
 			if( block == null || block == Blocks.air )
 				continue;
 
-			OreInfo[] byMeta = lookup.get( block );
-			if( byMeta == null )
+			int wantMeta = ore.meta == 32767 ? -1 : ore.meta; // The ore dictionary's "any sub-id".
+			if( wantMeta >= 0 && isGtOre( block ) )
 			{
-				byMeta = new OreInfo[16];
-				lookup.put( block, byMeta );
+				if( !gtOres.containsKey( gtKey( wantMeta ) ) )
+					gtOres.put( gtKey( wantMeta ), ore );
+				for( Block gt : gtOreBlocks() )
+					match( lookup, gt ).gtOre = true;
+				continue;
 			}
-			for( int m = 0; m < 16; m++ ) // Meta -1 matches every sub-id. First match wins, like the old list scan.
+
+			Match m = match( lookup, block );
+			if( wantMeta > 15 )
 			{
-				if( (ore.meta == m || ore.meta == -1) && byMeta[m] == null )
-					byMeta[m] = ore;
+				if( m.bigMeta == null )
+					m.bigMeta = new HashMap<Integer, OreInfo>();
+				if( !m.bigMeta.containsKey( wantMeta ) )
+					m.bigMeta.put( wantMeta, ore );
+				continue;
+			}
+			if( m.byMeta == null )
+				m.byMeta = new OreInfo[16];
+			for( int i = 0; i < 16; i++ ) // Meta -1 matches every sub-id. First match wins, like the old list scan.
+			{
+				if( (wantMeta == i || wantMeta == -1) && m.byMeta[i] == null )
+					m.byMeta[i] = ore;
 			}
 		}
 		return lookup;
 	}
 
-	private List<BlockInfo> scan( World world, Map<Block, OreInfo[]> lookup )
+	private List<BlockInfo> scan( World world, Map<Block, Match> lookup, Map<Integer, OreInfo> gtOres )
 	{
 		List<BlockInfo> found = new ArrayList<BlockInfo>();
 		if( lookup.isEmpty() )
@@ -134,16 +202,25 @@ public class ClientTick implements Runnable
 							for( int lz = z0; lz < z1; lz++ )
 							{
 								Block block = section.getBlockByExtId( lx, ly, lz );
-								OreInfo[] byMeta = lookup.get( block );
-								if( byMeta == null )
+								Match m = lookup.get( block );
+								if( m == null )
 									continue;
 
-								int meta = section.getExtBlockMetadata( lx, ly, lz );
-								OreInfo ore = meta >= 0 && meta <= 15 ? byMeta[meta] : null;
-								// Blocks with a tile entity (chests, machines) often use the sub-id for which way they face,
-								// so an entry for sub-id 0 also finds them facing any other way.
-								if( ore == null && block.hasTileEntity( meta ) )
-									ore = byMeta[0];
+								int meta = section.getExtBlockMetadata( lx, ly, lz ); // With EndlessIDs this can be above 15.
+								OreInfo ore = null;
+								if( m.gtOre )
+									ore = gtOres.get( gtKey( meta ) );
+								if( ore == null && m.bigMeta != null )
+									ore = m.bigMeta.get( meta );
+								if( ore == null && m.byMeta != null )
+								{
+									if( meta >= 0 && meta <= 15 )
+										ore = m.byMeta[meta];
+									// Blocks with a tile entity (chests, machines) often use the sub-id for which way they face,
+									// so an entry for sub-id 0 also finds them facing any other way.
+									if( ore == null && block.hasTileEntity( meta ) )
+										ore = m.byMeta[0];
+								}
 								if( ore != null )
 									found.add( new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color ) );
 							}
@@ -170,7 +247,8 @@ public class ClientTick implements Runnable
 				}
 
 				long start = System.currentTimeMillis();
-				RenderTick.ores = scan( world, buildLookup() ); // Swap in the new list in one go; RenderTick never sees a half-filled list.
+				Map<Integer, OreInfo> gtOres = new HashMap<Integer, OreInfo>();
+				RenderTick.ores = scan( world, buildLookup( gtOres ), gtOres ); // Swap in the new list in one go; RenderTick never sees a half-filled list.
 
 				long wait = delayMs - (System.currentTimeMillis() - start);
 				if( wait > 0 )
