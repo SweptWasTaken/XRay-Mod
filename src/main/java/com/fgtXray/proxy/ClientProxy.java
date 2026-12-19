@@ -2,6 +2,7 @@
 package com.fgtXray.proxy;
 
 import com.fgtXray.client.ClientTick;
+import com.fgtXray.client.EldritchAltars;
 import com.fgtXray.client.KeyBindingHandler;
 import com.fgtXray.client.RenderTick;
 import com.fgtXray.client.lootgames.LootGamesOverlay;
@@ -26,6 +27,7 @@ public class ClientProxy extends ServerProxy
 
 		FMLCommonHandler.instance().bus().register( new KeyBindingHandler() );
 		FMLCommonHandler.instance().bus().register( new ClientTick() );
+		FMLCommonHandler.instance().bus().register( new EldritchAltars() ); // Reads altar spawners on the singleplayer server's thread.
 		MinecraftForge.EVENT_BUS.register( new RenderTick() );
 		LootGamesOverlay lootGames = new LootGamesOverlay(); // Does nothing unless LootGames is installed.
 		MinecraftForge.EVENT_BUS.register( lootGames ); // Drawing.

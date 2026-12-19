@@ -9,6 +9,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.FontRenderer;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
@@ -117,11 +120,54 @@ public class RenderTick
 		}
 		tes.draw();
 
+		drawAltarLabels( blocks, px, py, pz );
+
 		GL11.glDepthMask(true);
 		GL11.glDisable( GL11.GL_BLEND );
 		GL11.glEnable( GL11.GL_TEXTURE_2D );
 		GL11.glEnable( GL11.GL_DEPTH_TEST );
 		GL11.glEnable( GL11.GL_CULL_FACE );
+	}
+
+	// A name-tag style label over each Eldritch Altar saying what it spawns, readable through walls.
+	private void drawAltarLabels( List<BlockInfo> blocks, double px, double py, double pz )
+	{
+		FontRenderer font = null;
+		for( BlockInfo b : blocks )
+		{
+			if( !b.altar )
+				continue;
+			if( font == null )
+			{
+				font = mc.fontRenderer;
+				GL11.glEnable( GL11.GL_TEXTURE_2D );
+				OpenGlHelper.setLightmapTextureCoords( OpenGlHelper.lightmapTexUnit, 240f, 240f ); // Full brightness, even underground.
+			}
+
+			String text;
+			int color;
+			switch( EldritchAltars.status( b ) )
+			{
+				case EldritchAltars.GUARDIANS: text = "Spawns Eldritch Guardians"; color = 0xFF5555; break;
+				case EldritchAltars.CULTISTS:  text = "Spawns Cultists";           color = 0xFFAA00; break;
+				case EldritchAltars.NONE:      text = "No spawner";                color = 0xAAAAAA; break;
+				default:                       text = "Spawner unknown (singleplayer only)"; color = 0x777777; break;
+			}
+
+			double x = b.x + 0.5 - px, y = b.y + 1.5 - py, z = b.z + 0.5 - pz;
+			double dist = Math.sqrt( x * x + y * y + z * z );
+			float scale = 0.025f * (float)Math.max( 1.0, dist / 8.0 ); // Grows with distance so far altars stay readable.
+
+			GL11.glPushMatrix();
+			GL11.glTranslated( x, y, z );
+			GL11.glRotatef( -RenderManager.instance.playerViewY, 0f, 1f, 0f );
+			GL11.glRotatef( RenderManager.instance.playerViewX, 1f, 0f, 0f );
+			GL11.glScalef( -scale, -scale, scale );
+			font.drawStringWithShadow( text, -font.getStringWidth( text ) / 2, 0, color );
+			GL11.glPopMatrix();
+		}
+		if( font != null )
+			GL11.glDisable( GL11.GL_TEXTURE_2D );
 	}
 
 	// "Minecart" matches every kind of minecart; anything else must match the entity's registered name (see Print OreDict).

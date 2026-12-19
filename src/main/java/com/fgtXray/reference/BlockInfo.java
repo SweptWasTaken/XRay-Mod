@@ -7,6 +7,7 @@ public class BlockInfo
 {
 	public int x, y, z;
 	public int color;
+	public boolean altar; // A Thaumcraft Eldritch Altar: gets a label saying what it spawns.
 	
 	public BlockInfo( int bx, int by, int bz, int c )
 	{

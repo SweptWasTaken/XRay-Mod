@@ -222,7 +222,11 @@ public class ClientTick implements Runnable
 										ore = m.byMeta[0];
 								}
 								if( ore != null )
-									found.add( new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color ) );
+								{
+									BlockInfo info = new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color );
+									info.altar = EldritchAltars.isAltar( block, meta );
+									found.add( info );
+								}
 							}
 						}
 					}
