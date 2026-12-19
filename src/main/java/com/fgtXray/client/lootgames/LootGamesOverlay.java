@@ -47,6 +47,7 @@ public class LootGamesOverlay
 {
 	private static final String MS_MASTER_TILE = "ru.timeconqueror.lootgames.common.block.tile.MSMasterTile";
 	private static final String SUDOKU_TILE = "ru.timeconqueror.lootgames.common.block.tile.SudokuTile";
+	private static final String GOL_TILE = "ru.timeconqueror.lootgames.common.block.tile.GOLMasterTile";
 	private static final double MAX_DISTANCE_SQ = 64 * 64;
 	private static final int SAFE_COLOR = 0x33FF55, MINE_COLOR = 0xFF2020;
 	private static final int SUDOKU_SIZE = 9;
@@ -60,6 +61,7 @@ public class LootGamesOverlay
 
 	private final List<TileEntity> mineBoards = new ArrayList<TileEntity>();
 	private final List<TileEntity> sudokuBoards = new ArrayList<TileEntity>();
+	private final List<TileEntity> golBoards = new ArrayList<TileEntity>();
 	private long lastBoardSearch = Long.MIN_VALUE;
 	private final Map<TileEntity, Solved> cache = new WeakHashMap<TileEntity, Solved>();
 
@@ -74,6 +76,11 @@ public class LootGamesOverlay
 	private int fillWait, fillIdle, lastOutOfReach;
 	private long lastGenerateClick;
 	private boolean fillMines; // The target is a minesweeper board, not a Sudoku.
+	private boolean fillGol;   // The target is a Game of Light board.
+	private List<int[]> golSequence;  // Board cells of the sequence LootGames last showed, in order.
+	private Object golShownStage;     // The show stage that sequence came from, so each one is clicked once.
+	private Object golClickedStage;   // The show stage whose sequence has been clicked back.
+	private int golNext;              // Next cell of golSequence to click.
 	private String msSentState; // Board state when the last minesweeper click went out; null when none is waiting.
 	private long msSentTick;
 	private String lastMsNotice;
@@ -195,6 +202,7 @@ public class LootGamesOverlay
 		lastBoardSearch = now;
 		mineBoards.clear();
 		sudokuBoards.clear();
+		golBoards.clear();
 		for( Object obj : mc.theWorld.loadedTileEntityList )
 		{
 			TileEntity te = (TileEntity)obj;
@@ -205,6 +213,8 @@ public class LootGamesOverlay
 				mineBoards.add( te );
 			else if( name.equals( SUDOKU_TILE ) )
 				sudokuBoards.add( te );
+			else if( name.equals( GOL_TILE ) )
+				golBoards.add( te );
 		}
 	}
 
@@ -337,11 +347,11 @@ public class LootGamesOverlay
 		GL11.glPopMatrix();
 	}
 
-	// ---- Auto-solve (Sudoku and minesweeper) ----
+	// ---- Auto-solve (Sudoku, minesweeper and Game of Light) ----
 
 	private String fillName()
 	{
-		return fillMines ? "Minesweeper auto-solve" : "Sudoku auto-fill";
+		return fillGol ? "Game of Light auto-solve" : fillMines ? "Minesweeper auto-solve" : "Sudoku auto-fill";
 	}
 
 	/** Bound to a key: start solving the nearest LootGames board, or stop if already running. */
@@ -370,14 +380,17 @@ public class LootGamesOverlay
 		double bestDist = 24 * 24;
 		List<TileEntity> all = new ArrayList<TileEntity>( sudokuBoards );
 		all.addAll( mineBoards );
+		all.addAll( golBoards );
 		for( TileEntity te : all )
 		{
 			// Distance to the board's middle, not the master tile, which sits at one side of a big minesweeper board.
 			double d;
 			try
 			{
-				double[] o = origin( call( te, "getGame" ), 0, 0, 0 );
-				d = sq( o[0] + 4.5 - mc.thePlayer.posX ) + sq( o[2] + 4.5 - mc.thePlayer.posZ );
+				Object game = call( te, "getGame" );
+				double[] o = origin( game, 0, 0, 0 );
+				double half = (Integer)call( game, "getCurrentBoardSize" ) / 2.0;
+				d = sq( o[0] + half - mc.thePlayer.posX ) + sq( o[2] + half - mc.thePlayer.posZ );
 			}
 			catch( Exception e )
 			{
@@ -391,18 +404,32 @@ public class LootGamesOverlay
 		}
 		if( best == null )
 		{
-			chat( "No Sudoku or minesweeper board nearby." );
+			chat( "No Sudoku, minesweeper or Game of Light board nearby." );
 			return;
 		}
 		fillTarget = best;
 		fillMines = mineBoards.contains( best );
+		fillGol = golBoards.contains( best );
+		golSequence = null;
+		golShownStage = null;
+		golClickedStage = null;
 		msSentState = null;
 		lastMsNotice = null;
 		fillQueue.clear();
 		fillWait = 0;
 		fillIdle = 0;
 		lastOutOfReach = 0;
-		if( fillMines )
+		if( fillGol )
+		{
+			chat( "Game of Light auto-solve on. Stand next to the board; press the key again to stop." );
+			try
+			{
+				if( stageName( call( call( best, "getGame" ), "getStage" ) ).equals( "StageWaitingForSequence" ) )
+					chat( "Game of Light auto-solve: this round's sequence was shown before it started, so finish this round yourself. It takes over from the next one." );
+			}
+			catch( Exception ignored ) {}
+		}
+		else if( fillMines )
 			chat( "Minesweeper auto-solve on. It clicks safe cells within reach, so walk around big boards; press the key again to stop." );
 		else
 			chat( "Sudoku auto-fill on. Stand in the middle of the board; press the key again to stop." );
@@ -426,7 +453,9 @@ public class LootGamesOverlay
 		}
 		try
 		{
-			if( fillMines )
+			if( fillGol )
+				tickGol();
+			else if( fillMines )
 				tickMines();
 			else
 				tickFill();
@@ -664,6 +693,88 @@ public class LootGamesOverlay
 		notice( "No certain move left. The rest is a guess, so it's up to you." );
 		if( ++fillIdle >= IDLE_STOP_TICKS )
 			stopFill( "Minesweeper auto-solve: nothing certain left to click, stopping." );
+	}
+
+	// LootGames sends the whole sequence to the client with the show stage (that's how the client plays it back), and
+	// the client waits for its own playback before it tells the server it's done. Once the server switches to
+	// waiting for input, the sequence is clicked back two ticks apart.
+	private void tickGol() throws Exception
+	{
+		Object game = call( fillTarget, "getGame" );
+		Object stage = call( game, "getStage" );
+		String name = stage == null ? "" : stageName( stage );
+		Object originPos = call( game, "getBoardOrigin" );
+		int ox = (Integer)call( originPos, "getX" ), oy = (Integer)call( originPos, "getY" ), oz = (Integer)call( originPos, "getZ" );
+
+		if( name.equals( "StageShowSequence" ) )
+		{
+			if( stage != golShownStage )
+			{
+				List<int[]> cells = new ArrayList<int[]>();
+				for( Object symbol : (List<?>)privateField( stage, "sequence" ) )
+				{
+					Object pos = call( symbol, "getPos" );
+					cells.add( new int[] { (Integer)call( pos, "getX" ), (Integer)call( pos, "getY" ) } );
+				}
+				golSequence = cells;
+				golShownStage = stage;
+				golNext = 0;
+			}
+			fillIdle = 0;
+			return;
+		}
+
+		if( fillWait > 0 )
+		{
+			fillWait--;
+			return;
+		}
+		if( mc.thePlayer.isSneaking() )
+			return; // Sneaking with an item in hand would use the item instead of clicking the board.
+
+		if( name.equals( "StageWaitingStart" ) )
+		{
+			// The game starts with a click on the middle block.
+			if( !inReach( ox + 1, oy, oz + 1 ) )
+			{
+				notice( "Game of Light auto-solve", "Walk up to the board to start the game." );
+				return;
+			}
+			click( ox + 1, oy, oz + 1 );
+			lastMsNotice = null;
+			fillWait = 40; // Give the server time to start showing the sequence.
+			return;
+		}
+
+		if( name.equals( "StageWaitingForSequence" ) )
+		{
+			if( golSequence == null || golShownStage == golClickedStage )
+				return; // Missed this round's sequence (see toggleAutoSolve), or already clicked it; wait for the next.
+			int[] cell = golSequence.get( golNext );
+			if( !inReach( ox + cell[0], oy, oz + cell[1] ) )
+			{
+				notice( "Game of Light auto-solve", "Move closer to the board." );
+				return;
+			}
+			click( ox + cell[0], oy, oz + cell[1] );
+			lastMsNotice = null;
+			if( ++golNext >= golSequence.size() )
+				golClickedStage = golShownStage;
+			fillWait = 2;
+		}
+	}
+
+	private static String stageName( Object stage )
+	{
+		String n = stage.getClass().getName();
+		return n.substring( n.lastIndexOf( '$' ) + 1 );
+	}
+
+	private void notice( String who, String message )
+	{
+		if( !message.equals( lastMsNotice ) )
+			chat( who + ": " + message );
+		lastMsNotice = message;
 	}
 
 	// Chat once per change, so a waiting message isn't repeated every tick.
