@@ -1,7 +1,12 @@
 package com.fgtXray.client;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.block.Block;
@@ -16,6 +21,23 @@ public class AuraNodes
 {
 	private static final Method[] NOT_A_NODE = new Method[0];
 	private static final Map<Class<?>, Method[]> methods = new HashMap<Class<?>, Method[]>(); // Render thread only.
+	private static Field aspectMap;
+	private static Method aspectName, aspectColor;
+
+	/** One aspect in a node, ready to draw: for example "18 Ignis" in Ignis' own color. */
+	public static class AspectText
+	{
+		public final String text;
+		public final int color;
+		private final int amount;
+
+		private AspectText( String name, int amount, int color )
+		{
+			this.text = amount + " " + name;
+			this.amount = amount;
+			this.color = color;
+		}
+	}
 
 	/** Could this block hold a node? Covers free nodes, energized nodes, silverwood knots, obsidian totems and jars. */
 	public static boolean mayBeNode( Block block, int meta )
@@ -53,6 +75,64 @@ public class AuraNodes
 		{
 			return null;
 		}
+	}
+
+	/** The node's aspects, largest first. Empty if the tile isn't a node or has none. */
+	public static List<AspectText> aspects( TileEntity te )
+	{
+		List<AspectText> found = new ArrayList<AspectText>();
+		if( type( te ) == null )
+			return found;
+		try
+		{
+			Object list = methods( te.getClass() )[2].invoke( te );
+			if( list == null )
+				return found;
+			if( aspectMap == null )
+				aspectMap = list.getClass().getField( "aspects" );
+			for( Map.Entry<?, ?> entry : ((Map<?, ?>)aspectMap.get( list )).entrySet() )
+			{
+				Object aspect = entry.getKey();
+				if( aspect == null || entry.getValue() == null )
+					continue;
+				if( aspectColor == null )
+				{
+					aspectName = aspect.getClass().getMethod( "getName" );
+					aspectColor = aspect.getClass().getMethod( "getColor" );
+				}
+				found.add( new AspectText( (String)aspectName.invoke( aspect ), (Integer)entry.getValue(),
+					readable( (Integer)aspectColor.invoke( aspect ) ) ) );
+			}
+		}
+		catch( Exception e )
+		{
+			found.clear();
+			return found;
+		}
+		Collections.sort( found, new Comparator<AspectText>()
+		{
+			@Override
+			public int compare( AspectText a, AspectText b )
+			{
+				return a.amount == b.amount ? a.text.compareTo( b.text ) : ( a.amount > b.amount ? -1 : 1 );
+			}
+		} );
+		return found;
+	}
+
+	// Perditio, Tenebrae and others are nearly black, so mix dark colors with white until they can be read.
+	private static int readable( int color )
+	{
+		int r = color >> 16 & 255, g = color >> 8 & 255, b = color & 255;
+		int brightness = ( r * 3 + g * 6 + b ) / 10;
+		if( brightness < 130 )
+		{
+			float mix = ( 130 - brightness ) / (float)( 255 - brightness );
+			r += (int)( ( 255 - r ) * mix );
+			g += (int)( ( 255 - g ) * mix );
+			b += (int)( ( 255 - b ) * mix );
+		}
+		return r << 16 | g << 8 | b;
 	}
 
 	public static int color( TileEntity te )

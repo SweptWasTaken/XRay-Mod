@@ -6,6 +6,7 @@ package com.fgtXray.client;
  */
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import net.minecraft.client.Minecraft;
@@ -28,6 +29,8 @@ import org.lwjgl.opengl.GL11;
 
 public class RenderTick
 {
+	private static final int ASPECTS_PER_ROW = 3;
+	private static final int ROW_HEIGHT = 10;
 	private static final int BOXES_PER_DRAW = 4096; // Flush the Tessellator now and then so its buffer stays a sane size.
 
 	private final Minecraft mc = Minecraft.getMinecraft();
@@ -130,7 +133,7 @@ public class RenderTick
 		GL11.glEnable( GL11.GL_CULL_FACE );
 	}
 
-	// Name-tag style labels, readable through walls: what each Eldritch Altar spawns and the type of each aura node.
+	// Name-tag style labels, readable through walls: what each Eldritch Altar spawns and the type and aspects of each aura node.
 	private void drawLabels( List<BlockInfo> blocks, double px, double py, double pz )
 	{
 		FontRenderer font = null;
@@ -141,6 +144,7 @@ public class RenderTick
 
 			String text;
 			int color;
+			List<AuraNodes.AspectText> aspects = Collections.emptyList();
 			if( b.altar )
 			{
 				switch( EldritchAltars.status( b ) )
@@ -158,6 +162,7 @@ public class RenderTick
 				if( text == null ) // Some other Thaumcraft block.
 					continue;
 				color = AuraNodes.color( te );
+				aspects = AuraNodes.aspects( te );
 			}
 
 			if( font == null )
@@ -176,11 +181,30 @@ public class RenderTick
 			GL11.glRotatef( -RenderManager.instance.playerViewY, 0f, 1f, 0f );
 			GL11.glRotatef( RenderManager.instance.playerViewX, 1f, 0f, 0f );
 			GL11.glScalef( -scale, -scale, scale );
-			font.drawStringWithShadow( text, -font.getStringWidth( text ) / 2, 0, color );
+			int rows = ( aspects.size() + ASPECTS_PER_ROW - 1 ) / ASPECTS_PER_ROW;
+			int top = -rows * ROW_HEIGHT; // Grow upwards so the label doesn't cover the block.
+			font.drawStringWithShadow( text, -font.getStringWidth( text ) / 2, top, color );
+			for( int row = 0; row < rows; row++ )
+				drawAspects( font, aspects.subList( row * ASPECTS_PER_ROW, Math.min( aspects.size(), ( row + 1 ) * ASPECTS_PER_ROW ) ), top + ( row + 1 ) * ROW_HEIGHT );
 			GL11.glPopMatrix();
 		}
 		if( font != null )
 			GL11.glDisable( GL11.GL_TEXTURE_2D );
+	}
+
+	// One centered row of aspects, each in its own color.
+	private static void drawAspects( FontRenderer font, List<AuraNodes.AspectText> aspects, int y )
+	{
+		int gap = font.getStringWidth( "  " );
+		int width = -gap;
+		for( AuraNodes.AspectText a : aspects )
+			width += font.getStringWidth( a.text ) + gap;
+		int x = -width / 2;
+		for( AuraNodes.AspectText a : aspects )
+		{
+			font.drawStringWithShadow( a.text, x, y, a.color );
+			x += font.getStringWidth( a.text ) + gap;
+		}
 	}
 
 	// "Minecart" matches every kind of minecart; anything else must match the entity's registered name (see Print OreDict).
