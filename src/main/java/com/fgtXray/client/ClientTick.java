@@ -225,6 +225,7 @@ public class ClientTick implements Runnable
 								{
 									BlockInfo info = new BlockInfo( (cx << 4) + lx, baseY + ly, (cz << 4) + lz, ore.color );
 									info.altar = EldritchAltars.isAltar( block, meta );
+									info.node = AuraNodes.mayBeNode( block, meta );
 									found.add( info );
 								}
 							}

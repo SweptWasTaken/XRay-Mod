@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.item.EntityMinecart;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -120,7 +121,7 @@ public class RenderTick
 		}
 		tes.draw();
 
-		drawAltarLabels( blocks, px, py, pz );
+		drawLabels( blocks, px, py, pz );
 
 		GL11.glDepthMask(true);
 		GL11.glDisable( GL11.GL_BLEND );
@@ -129,14 +130,36 @@ public class RenderTick
 		GL11.glEnable( GL11.GL_CULL_FACE );
 	}
 
-	// A name-tag style label over each Eldritch Altar saying what it spawns, readable through walls.
-	private void drawAltarLabels( List<BlockInfo> blocks, double px, double py, double pz )
+	// Name-tag style labels, readable through walls: what each Eldritch Altar spawns and the type of each aura node.
+	private void drawLabels( List<BlockInfo> blocks, double px, double py, double pz )
 	{
 		FontRenderer font = null;
 		for( BlockInfo b : blocks )
 		{
-			if( !b.altar )
+			if( !b.altar && !b.node )
 				continue;
+
+			String text;
+			int color;
+			if( b.altar )
+			{
+				switch( EldritchAltars.status( b ) )
+				{
+					case EldritchAltars.GUARDIANS: text = "Spawns Eldritch Guardians"; color = 0xFF5555; break;
+					case EldritchAltars.CULTISTS:  text = "Spawns Cultists";           color = 0xFFAA00; break;
+					case EldritchAltars.NONE:      text = "No spawner";                color = 0xAAAAAA; break;
+					default:                       text = "Spawner unknown (singleplayer only)"; color = 0x777777; break;
+				}
+			}
+			else
+			{
+				TileEntity te = mc.theWorld.getTileEntity( b.x, b.y, b.z );
+				text = AuraNodes.label( te );
+				if( text == null ) // Some other Thaumcraft block.
+					continue;
+				color = AuraNodes.color( te );
+			}
+
 			if( font == null )
 			{
 				font = mc.fontRenderer;
@@ -144,19 +167,9 @@ public class RenderTick
 				OpenGlHelper.setLightmapTextureCoords( OpenGlHelper.lightmapTexUnit, 240f, 240f ); // Full brightness, even underground.
 			}
 
-			String text;
-			int color;
-			switch( EldritchAltars.status( b ) )
-			{
-				case EldritchAltars.GUARDIANS: text = "Spawns Eldritch Guardians"; color = 0xFF5555; break;
-				case EldritchAltars.CULTISTS:  text = "Spawns Cultists";           color = 0xFFAA00; break;
-				case EldritchAltars.NONE:      text = "No spawner";                color = 0xAAAAAA; break;
-				default:                       text = "Spawner unknown (singleplayer only)"; color = 0x777777; break;
-			}
-
 			double x = b.x + 0.5 - px, y = b.y + 1.5 - py, z = b.z + 0.5 - pz;
 			double dist = Math.sqrt( x * x + y * y + z * z );
-			float scale = 0.025f * (float)Math.max( 1.0, dist / 8.0 ); // Grows with distance so far altars stay readable.
+			float scale = 0.025f * (float)Math.max( 1.0, dist / 8.0 ); // Grows with distance so far labels stay readable.
 
 			GL11.glPushMatrix();
 			GL11.glTranslated( x, y, z );
