@@ -30,6 +30,8 @@ public class FgtXRay
 	public static int localPlyX, localPlyY, localPlyZ; // For internal use in the ClientTick thread.
 	public static boolean drawOres = false; // Off by default
 	public static boolean lootGamesHelper = true; // Colour LootGames minesweeper boards (safe/mine). Saved in the config.
+	public static boolean nodeDrainSound = true; // Hum while a Thaumcraft wand draws vis from a node. Saved in the config.
+	public static float nodeDrainVolume = 0.4f; // 0 to 1. Config only.
 	
 	public static final String[] distStrings = new String[] // Strings for use in the GUI Render Distance button
 	{

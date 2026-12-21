@@ -20,6 +20,8 @@ public class ConfigHandler
 		config.load();
 		FgtXRay.distIndex = config.get(config.CATEGORY_GENERAL, "searchdist", 0).getInt(); // Get our search distance.
 		FgtXRay.lootGamesHelper = config.get(config.CATEGORY_GENERAL, "lootgameshelper", true).getBoolean(true);
+		FgtXRay.nodeDrainSound = config.get(config.CATEGORY_GENERAL, "nodedrainsound", true).getBoolean(true);
+		FgtXRay.nodeDrainVolume = (float)Math.max( 0.0, Math.min( 1.0, config.get(config.CATEGORY_GENERAL, "nodedrainvolume", 0.4).getDouble(0.4) ) );
 
 		for( String category : config.getCategoryNames() ) // Iterate through each category in our config file.
 		{
@@ -157,6 +159,12 @@ public class ConfigHandler
 		if( string.equals("lootgameshelper") )
 		{
 			config.get(config.CATEGORY_GENERAL, "lootgameshelper", true).set( FgtXRay.lootGamesHelper );
+			config.save();
+			return;
+		}
+		if( string.equals("nodedrainsound") )
+		{
+			config.get(config.CATEGORY_GENERAL, "nodedrainsound", true).set( FgtXRay.nodeDrainSound );
 			config.save();
 			return;
 		}

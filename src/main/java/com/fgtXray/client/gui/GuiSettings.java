@@ -111,6 +111,8 @@ public class GuiSettings extends GuiScreen
 		this.buttonList.add( new GuiButton(99, this.width-102, this.height-22, 100, 20, "Print OreDict") ); // Static button for search distance.
 		if( Loader.isModLoaded( "lootgames" ) )
 			this.buttonList.add( new GuiButton(96, 2, this.height-22, 130, 20, "LootGames helper: " + (FgtXRay.lootGamesHelper ? "On" : "Off")) );
+		if( Loader.isModLoaded( "Thaumcraft" ) )
+			this.buttonList.add( new GuiButton(95, 2, this.height-44, 130, 20, "Node drain sound: " + (FgtXRay.nodeDrainSound ? "On" : "Off")) );
 
         if( pageMax < 1 )
         {
@@ -138,6 +140,11 @@ public class GuiSettings extends GuiScreen
 		case 96: // LootGames helper on/off
 			FgtXRay.lootGamesHelper = !FgtXRay.lootGamesHelper;
 			ConfigHandler.update( "lootgameshelper", FgtXRay.lootGamesHelper );
+			break;
+
+		case 95: // Node drain sound on/off
+			FgtXRay.nodeDrainSound = !FgtXRay.nodeDrainSound;
+			ConfigHandler.update( "nodedrainsound", FgtXRay.nodeDrainSound );
 			break;
 
 		case 99: // Print OreDict
