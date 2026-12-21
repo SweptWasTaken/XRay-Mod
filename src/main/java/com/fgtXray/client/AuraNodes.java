@@ -20,7 +20,15 @@ public class AuraNodes
 	/** Could this block hold a node? Covers free nodes, energized nodes, silverwood knots, obsidian totems and jars. */
 	public static boolean mayBeNode( Block block, int meta )
 	{
-		return block.hasTileEntity( meta ) && block.getClass().getName().startsWith( "thaumcraft.common.blocks." );
+		if( !block.hasTileEntity( meta ) )
+			return false;
+		// Check parent classes too: addons such as Gadomancy replace Thaumcraft's node block with their own subclass.
+		for( Class<?> c = block.getClass(); c != null; c = c.getSuperclass() )
+		{
+			if( c.getName().startsWith( "thaumcraft.common.blocks." ) )
+				return true;
+		}
+		return false;
 	}
 
 	/** For example "Bright Sinister, 412 vis", or null if the tile isn't a node. */
